@@ -513,6 +513,18 @@ class EchoControlWindow(QMainWindow):
             b.clicked.connect(lambda _=False, m=mode, c=cols, s=spd: self._apply_anim_preset(m, c, s))
             pr_grid.addWidget(b, idx // 4, idx % 4)
         lay.addLayout(pr_grid)
+        sav_hdr = QHBoxLayout()
+        sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
+        sav_hdr.addStretch()
+        save_p_btn = QPushButton("+ Save Current")
+        save_p_btn.setStyleSheet("padding:3px 8px;font-size:11px;")
+        save_p_btn.clicked.connect(self._save_user_preset)
+        sav_hdr.addWidget(save_p_btn)
+        lay.addLayout(sav_hdr)
+
+        self.saved_presets_row = QHBoxLayout()
+        self.saved_presets_row.setSpacing(5)
+        lay.addLayout(self.saved_presets_row)
         lay.addStretch()
 
         self._render_swatches()
@@ -558,6 +570,18 @@ class EchoControlWindow(QMainWindow):
         row.addWidget(b1)
         row.addWidget(b2)
         lay.addLayout(row)
+        sav_hdr = QHBoxLayout()
+        sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
+        sav_hdr.addStretch()
+        save_p_btn = QPushButton("+ Save Current")
+        save_p_btn.setStyleSheet("padding:3px 8px;font-size:11px;")
+        save_p_btn.clicked.connect(self._save_user_preset)
+        sav_hdr.addWidget(save_p_btn)
+        lay.addLayout(sav_hdr)
+
+        self.saved_presets_row = QHBoxLayout()
+        self.saved_presets_row.setSpacing(5)
+        lay.addLayout(self.saved_presets_row)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -611,6 +635,18 @@ class EchoControlWindow(QMainWindow):
         self.sys_msg = QLabel("")
         self.sys_msg.setStyleSheet("color:#64748B;")
         lay.addWidget(self.sys_msg)
+        sav_hdr = QHBoxLayout()
+        sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
+        sav_hdr.addStretch()
+        save_p_btn = QPushButton("+ Save Current")
+        save_p_btn.setStyleSheet("padding:3px 8px;font-size:11px;")
+        save_p_btn.clicked.connect(self._save_user_preset)
+        sav_hdr.addWidget(save_p_btn)
+        lay.addLayout(sav_hdr)
+
+        self.saved_presets_row = QHBoxLayout()
+        self.saved_presets_row.setSpacing(5)
+        lay.addLayout(self.saved_presets_row)
         lay.addStretch()
         self._update_sys_buttons()
         self.stack.addWidget(page)
@@ -733,6 +769,18 @@ class EchoControlWindow(QMainWindow):
         self.wifi_msg = QLabel("")
         self.wifi_msg.setStyleSheet("color:#64748B;")
         lay.addWidget(self.wifi_msg)
+        sav_hdr = QHBoxLayout()
+        sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
+        sav_hdr.addStretch()
+        save_p_btn = QPushButton("+ Save Current")
+        save_p_btn.setStyleSheet("padding:3px 8px;font-size:11px;")
+        save_p_btn.clicked.connect(self._save_user_preset)
+        sav_hdr.addWidget(save_p_btn)
+        lay.addLayout(sav_hdr)
+
+        self.saved_presets_row = QHBoxLayout()
+        self.saved_presets_row.setSpacing(5)
+        lay.addLayout(self.saved_presets_row)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -785,6 +833,18 @@ class EchoControlWindow(QMainWindow):
             b.clicked.connect(lambda _=False, s=svc, a=act: self._svc_action(s, a))
             svc_grid.addWidget(b, idx // 2, idx % 2)
         lay.addLayout(svc_grid)
+        sav_hdr = QHBoxLayout()
+        sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
+        sav_hdr.addStretch()
+        save_p_btn = QPushButton("+ Save Current")
+        save_p_btn.setStyleSheet("padding:3px 8px;font-size:11px;")
+        save_p_btn.clicked.connect(self._save_user_preset)
+        sav_hdr.addWidget(save_p_btn)
+        lay.addLayout(sav_hdr)
+
+        self.saved_presets_row = QHBoxLayout()
+        self.saved_presets_row.setSpacing(5)
+        lay.addLayout(self.saved_presets_row)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -914,25 +974,97 @@ class EchoControlWindow(QMainWindow):
             self.swatch_row.addWidget(b)
         self.grad_bar.set_colors(self.palette)
 
+    def _trigger_live_color(self):
+        if self.hydrated and self.cur_mode not in ("alexa", "off", "monitor", "music"):
+            m = "exact" if self.cur_mode == "per-led" else self.cur_mode
+            self.set_led_mode(m)
+
     def _pick_palette_color(self, idx: int):
-        c = QColorDialog.getColor(QColor(self.palette[idx]), self, f"Pick Color #{idx+1}")
-        if c.isValid():
-            self.palette[idx] = c.name()
+        dlg = QColorDialog(QColor(self.palette[idx]), self)
+        dlg.setWindowTitle(f"Pick Color #{idx+1}")
+        orig = self.palette[idx]
+        def _on_live(col: QColor):
+            if col.isValid():
+                self.palette[idx] = col.name()
+                self._render_swatches()
+                self._speed_timer.start(120 if not self.coexist_chk.isChecked() else 350)
+        dlg.currentColorChanged.connect(_on_live)
+        if dlg.exec() == QColorDialog.Accepted:
+            c = dlg.selectedColor()
+            if c.isValid():
+                self.palette[idx] = c.name()
+                self._render_swatches()
+                self._trigger_live_color()
+        else:
+            self.palette[idx] = orig
             self._render_swatches()
+            self._trigger_live_color()
 
     def _add_color(self):
         if len(self.palette) < 12:
             self.palette.append("#00e5ff")
             self._render_swatches()
+            self._trigger_live_color()
 
     def _remove_color(self):
         if len(self.palette) > 1:
             self.palette.pop()
             self._render_swatches()
+            self._trigger_live_color()
 
     def _set_palette(self, cols: list[str]):
         self.palette = list(cols)
         self._render_swatches()
+        self._trigger_live_color()
+
+    def _save_user_preset(self):
+        name, ok = QInputDialog.getText(self, "Save Preset", "Preset name:")
+        if ok and name.strip():
+            m = "exact" if self.cur_mode == "per-led" else ("gradient" if self.cur_mode in ("alexa", "off") else self.cur_mode)
+            self._run_api("preset_save", "/api/presets/save", "POST", {
+                "name": name.strip(),
+                "mode": m,
+                "colors": self.palette,
+                "bright": self.bright_sl.value(),
+                "speed": self.speed_sl.value(),
+            })
+
+    def _delete_user_preset(self, name: str):
+        self._run_api("preset_del", "/api/presets/delete", "POST", {"name": name})
+
+    def _render_saved_presets(self, presets: list[dict]):
+        while self.saved_presets_row.count():
+            it = self.saved_presets_row.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        for p in presets or []:
+            name = p.get("name", "")
+            b = QPushButton(name)
+            b.setStyleSheet("padding:4px 8px;font-size:11px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;")
+            b.clicked.connect(lambda _=False, pr=p: self._apply_user_preset(pr))
+            d = QPushButton("×")
+            d.setFixedWidth(22)
+            d.setStyleSheet("padding:4px 2px;font-size:11px;background:#FEE2E2;color:#DC2626;border:none;")
+            d.clicked.connect(lambda _=False, n=name: self._delete_user_preset(n))
+            self.saved_presets_row.addWidget(b)
+            self.saved_presets_row.addWidget(d)
+
+    def _apply_user_preset(self, p: dict):
+        if p.get("colors"):
+            self.palette = list(p["colors"])
+            self._render_swatches()
+        if p.get("bright"):
+            self.bright_sl.blockSignals(True)
+            self.bright_sl.setValue(int(p["bright"]))
+            self.bright_lbl.setText(f"Brightness: {int(p['bright'])}%")
+            self.bright_sl.blockSignals(False)
+        if p.get("speed"):
+            self.speed_sl.blockSignals(True)
+            self.speed_sl.setValue(int(p["speed"]))
+            self.speed_lbl.setText(f"Animation Speed: {int(p['speed'])}")
+            self.speed_sl.blockSignals(False)
+        m = p.get("mode", "gradient")
+        self.set_led_mode("exact" if m == "per-led" else m)
 
     def _on_bright_changed(self, val: int):
         self.bright_lbl.setText(f"Brightness: {val}%")
@@ -1073,6 +1205,9 @@ class EchoControlWindow(QMainWindow):
                 if isinstance(data.get("system_theme"), dict):
                     self.sys_colors.update(data["system_theme"])
                     self._update_sys_buttons()
+            self._render_saved_presets(data.get("presets") or [])
+        elif tag in ("preset_save", "preset_del") and isinstance(data, dict):
+            self._render_saved_presets(data.get("presets") or [])
         elif tag == "led":
             self.refresh_status()
         elif tag == "anims" and isinstance(data, dict):

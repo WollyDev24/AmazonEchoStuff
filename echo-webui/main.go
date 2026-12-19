@@ -57,6 +57,14 @@ type HostStats struct {
 	UpdatedAt    int64    `json:"updated_at"`
 }
 
+type UserPreset struct {
+	Name   string   `json:"name"`
+	Mode   string   `json:"mode"`
+	Colors []string `json:"colors"`
+	Bright int      `json:"bright"`
+	Speed  int      `json:"speed"`
+}
+
 type SavedState struct {
 	Mode        string           `json:"mode"`
 	Colors      []string         `json:"colors"`
@@ -65,6 +73,7 @@ type SavedState struct {
 	Speed       int              `json:"speed"`
 	Coexist     bool             `json:"coexist"`
 	SavedConfig *SavedRingConfig `json:"saved_config,omitempty"`
+	Presets     []UserPreset     `json:"presets,omitempty"`
 	SystemTheme SystemTheme      `json:"system_theme"`
 }
 
@@ -833,6 +842,7 @@ func loadState() {
 		Speed       int              `json:"speed"`
 		Coexist     *bool            `json:"coexist"`
 		SavedConfig *SavedRingConfig `json:"saved_config,omitempty"`
+		Presets     []UserPreset     `json:"presets,omitempty"`
 		SystemTheme SystemTheme      `json:"system_theme"`
 	}
 	if err := json.Unmarshal(data, &loaded); err != nil {
@@ -859,6 +869,7 @@ func loadState() {
 		curState.Coexist = *loaded.Coexist
 	}
 	curState.SavedConfig = loaded.SavedConfig
+	curState.Presets = loaded.Presets
 	if loaded.SystemTheme.Volume != "" {
 		curState.SystemTheme.Volume = loaded.SystemTheme.Volume
 	}
@@ -2088,6 +2099,78 @@ func handleLEDBright(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "bright": req.Bright})
 }
 
+func handlePresetSave(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req UserPreset
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len(req.Colors) == 0 {
+		http.Error(w, "name and colors required", http.StatusBadRequest)
+		return
+	}
+	if req.Mode == "" {
+		req.Mode = "gradient"
+	}
+	if req.Bright <= 0 || req.Bright > 100 {
+		req.Bright = 80
+	}
+	if req.Speed <= 0 || req.Speed > 100 {
+		req.Speed = 35
+	}
+
+	mu.Lock()
+	replaced := false
+	for i, p := range curState.Presets {
+		if p.Name == req.Name {
+			curState.Presets[i] = req
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		curState.Presets = append(curState.Presets, req)
+	}
+	_ = saveStateLocked()
+	presets := append([]UserPreset(nil), curState.Presets...)
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "presets": presets})
+}
+
+func handlePresetDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	mu.Lock()
+	out := make([]UserPreset, 0, len(curState.Presets))
+	for _, p := range curState.Presets {
+		if p.Name != req.Name {
+			out = append(out, p)
+		}
+	}
+	curState.Presets = out
+	_ = saveStateLocked()
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "presets": out})
+}
+
 func handleLED(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
@@ -2386,6 +2469,7 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 		"bright":        st.Bright,
 		"speed":         st.Speed,
 		"coexist":       st.Coexist,
+		"presets":       st.Presets,
 		"host_stats":    hs,
 		"system_theme":  st.SystemTheme,
 		"lux":           strings.TrimSpace(string(luxBytes)),
@@ -3228,6 +3312,8 @@ func main() {
 	http.HandleFunc("/api/led", handleLED)
 	http.HandleFunc("/api/led/bright", handleLEDBright)
 	http.HandleFunc("/api/led/stream", handleLEDStream)
+	http.HandleFunc("/api/presets/save", handlePresetSave)
+	http.HandleFunc("/api/presets/delete", handlePresetDelete)
 	http.HandleFunc("/api/host-stats", handleHostStats)
 	http.HandleFunc("/api/music/events", handleMusicEvents)
 	http.HandleFunc("/api/status", handleStatus)
@@ -3412,6 +3498,11 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button class="sm pri" onclick="animPreset('chase',['#ffd166','#ef476f','#06d6a0'],45)">Marquee</button>
       <button class="sm pri" onclick="animPreset('matrix',['#00ff66','#003311'],50)">Matrix Rain</button>
     </div>
+    <div class="sub" style="margin:8px 0 6px;display:flex;justify-content:space-between;align-items:center">
+      <span>Saved Presets</span>
+      <button class="sm" onclick="saveUserPreset()">+ Save Current</button>
+    </div>
+    <div class="row" id="savedPresets"></div>
   </div>
   <div class="card grow">
     <h2>System Colors (Fire OS Animations)</h2>
@@ -3467,7 +3558,16 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
 <script>
 var palette=['#ff00aa','#00e5ff','#7b2cbf'];
 var defaults=['#ff0040','#ff7f00','#ffff00','#7fff00','#00ff00','#00ff7f','#00ffff','#007fff','#0000ff','#7f00ff','#ff00ff','#ff007f'];
-var hydrated=false, curMode='alexa', brightTimer=null, speedTimer=null;
+var hydrated=false, curMode='alexa', brightTimer=null, speedTimer=null, colorTimer=null;
+function triggerColorLive(){
+  if(curMode==='alexa'||curMode==='off'||curMode==='monitor'||curMode==='music') return;
+  clearTimeout(colorTimer);
+  var delay=coexistChk.checked?350:120;
+  colorTimer=setTimeout(function(){
+    var m=(curMode==='per-led')?'exact':curMode;
+    setLed(m);
+  },delay);
+}
 function onBrightInput(){
   bv.textContent=bright.value;
   if(curMode==='alexa'||curMode==='off') return;
@@ -3498,11 +3598,11 @@ function render(){
     var d=document.createElement('div'); d.className='swatch';
     var s=document.createElement('span'); s.textContent='#'+(i+1);
     var inp=document.createElement('input'); inp.type='color'; inp.value=col;
-    inp.oninput=function(){palette[i]=inp.value; updateGradPreview();};
+    inp.oninput=function(){palette[i]=inp.value; updateGradPreview(); triggerColorLive();};
     d.appendChild(s); d.appendChild(inp);
     if(palette.length>1){
       var x=document.createElement('button'); x.className='del'; x.textContent='×';
-      x.onclick=function(){palette.splice(i,1); render();};
+      x.onclick=function(){palette.splice(i,1); render(); triggerColorLive();};
       d.appendChild(x);
     }
     swatches.appendChild(d);
@@ -3514,9 +3614,9 @@ function markActiveMode(mode){
     b.classList.toggle('active', b.getAttribute('data-mode')===mode);
   });
 }
-function addColor(){ if(palette.length<12){ palette.push(defaults[palette.length%defaults.length]); render(); } }
-function fillTwelve(){ palette=defaults.slice(); render(); }
-function setPreset(list){ palette=list.slice(); render(); }
+function addColor(){ if(palette.length<12){ palette.push(defaults[palette.length%defaults.length]); render(); triggerColorLive(); } }
+function fillTwelve(){ palette=defaults.slice(); render(); triggerColorLive(); }
+function setPreset(list){ palette=list.slice(); render(); triggerColorLive(); }
 async function animPreset(mode,list,spd){
   palette=list.slice(); render();
   if(spd){ speed.value=spd; sv.textContent=spd; }
@@ -3571,6 +3671,34 @@ async function svc(service,action){
     body:JSON.stringify({service:service,action:action})});
   setTimeout(refresh,500);
 }
+function renderSavedPresets(list){
+  savedPresets.innerHTML='';
+  (list||[]).forEach(function(p){
+    var wrap=document.createElement('div'); wrap.className='row'; wrap.style.flex='0 0 auto'; wrap.style.gap='2px';
+    var b=document.createElement('button'); b.className='sm pri'; b.textContent=p.name;
+    b.onclick=function(){
+      palette=(p.colors||[]).slice(); render();
+      if(p.bright){ bright.value=p.bright; bv.textContent=p.bright; }
+      if(p.speed){ speed.value=p.speed; sv.textContent=p.speed; }
+      setLed(p.mode==='per-led'?'exact':p.mode);
+    };
+    var del=document.createElement('button'); del.className='sm dng'; del.textContent='×';
+    del.onclick=async function(){
+      await fetch('/api/presets/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:p.name})});
+      refresh();
+    };
+    wrap.appendChild(b); wrap.appendChild(del);
+    savedPresets.appendChild(wrap);
+  });
+}
+async function saveUserPreset(){
+  var name=prompt('Preset name:');
+  if(!name||!name.trim()) return;
+  var m=(curMode==='per-led')?'exact':(curMode==='alexa'||curMode==='off'?'gradient':curMode);
+  await fetch('/api/presets/save',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:name.trim(),mode:m,colors:palette,bright:+bright.value,speed:+speed.value})});
+  refresh();
+}
 async function refresh(){
   try{
     var d=await (await fetch('/api/status')).json();
@@ -3590,6 +3718,7 @@ async function refresh(){
     }
     curMode=d.mode||'alexa';
     markActiveMode(d.mode);
+    renderSavedPresets(d.presets);
     statusLine.textContent='LED mode: '+d.mode+' | Uptime: '+d.uptime_min+'m';
     stats.innerHTML=
       '<div class="pill">RAM free: '+d.mem_avail_mb+' / '+d.mem_total_mb+' MB</div>'+
