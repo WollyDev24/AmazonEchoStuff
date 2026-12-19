@@ -469,44 +469,47 @@ class EchoControlWindow(QMainWindow):
 
         lay.addWidget(QLabel("<b>Modes</b>"))
         m_grid = QGridLayout()
-        m_grid.setSpacing(6)
+        m_grid.setSpacing(5)
         modes = [
-            ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"),
-            ("Comet", "comet"), ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"),
-            ("Pulse", "pulse"), ("Police", "police"), ("K.I.T.T.", "kitt"), ("Plasma", "plasma"),
-            ("Twin Orbit", "meteor"), ("Ripple", "ripple"), ("Breathe", "breathe"), ("Rainbow", "rainbow"),
-            ("Monitor", "monitor"), ("Music", "music"), ("Off", "off"), ("Alexa", "restore"),
+            ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"), ("Breathe", "breathe"),
+            ("Comet", "comet"), ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"),
+            ("Pulse", "pulse"), ("Police", "police"), ("K.I.T.T.", "kitt"), ("Plasma", "plasma"), ("Orbit", "meteor"),
+            ("Ripple", "ripple"), ("Storm", "storm"), ("Wipe", "wipe"), ("Mirror", "mirror"), ("Chase", "chase"),
+            ("Matrix", "matrix"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Off", "off"),
+            ("Alexa", "restore"),
         ]
         for idx, (lbl, mode) in enumerate(modes):
             b = QPushButton(lbl)
+            b.setStyleSheet("padding:5px 4px;font-size:11px;")
             b.clicked.connect(lambda _=False, m=mode: self.set_led_mode(m))
-            m_grid.addWidget(b, idx // 4, idx % 4)
+            m_grid.addWidget(b, idx // 5, idx % 5)
         lay.addLayout(m_grid)
 
         lay.addWidget(QLabel("<b>Animated Presets</b>"))
         pr_grid = QGridLayout()
-        pr_grid.setSpacing(6)
+        pr_grid.setSpacing(5)
         presets = [
             ("Comet", "comet", ["#00e5ff", "#ff00aa"], 50),
             ("Aurora", "aurora", ["#00ff87", "#00e5ff", "#7b2cbf", "#00b4d8"], 35),
             ("Fireflies", "sparkle", ["#ffd166", "#06d6a0", "#118ab2"], 45),
             ("Campfire", "fire", ["#ff4500", "#ff8c00", "#ffd000"], 40),
+            ("Candle", "candle", ["#ff9e22", "#ff6b00"], 30),
+            ("Storm", "storm", ["#0a0f2e", "#e0e7ff"], 55),
+            ("Color Wipe", "wipe", ["#ff0080", "#00e5ff", "#7b2cbf"], 45),
+            ("Mirror", "mirror", ["#ff00aa", "#00e5ff", "#00ff87"], 45),
+            ("Chase", "chase", ["#ffd166", "#ef476f", "#06d6a0"], 45),
+            ("Matrix", "matrix", ["#00ff66", "#003311"], 50),
             ("Heartbeat", "pulse", ["#ff0044", "#ff6699"], 35),
             ("Synthwave", "spin", ["#ff0080", "#7928ca", "#00e5ff"], 55),
-            ("Ocean", "breathe", ["#0077b6", "#00b4d8", "#90e0ef"], 25),
-            ("Police", "police", ["#ff0000", "#0044ff"], 50),
             ("K.I.T.T.", "kitt", ["#ff0022", "#ff4400"], 55),
             ("Plasma", "plasma", ["#ff00aa", "#7b2cbf", "#00e5ff"], 45),
             ("Twin Orbit", "meteor", ["#00e5ff", "#ff00aa"], 50),
             ("Ripple", "ripple", ["#00b4d8", "#90e0ef", "#0077b6"], 45),
-            ("Toxic", "plasma", ["#39ff14", "#00ffaa", "#004400"], 40),
-            ("Nebula", "meteor", ["#9d4edd", "#ff006e", "#3a86ff"], 40),
-            ("Cyberpunk", "kitt", ["#00e5ff", "#ff0080"], 60),
-            ("Lava Lamp", "ripple", ["#ff4500", "#ff0055", "#7b2cbf"], 30),
         ]
         for idx, (lbl, mode, cols, spd) in enumerate(presets):
             b = QPushButton(lbl)
             b.setObjectName("Primary")
+            b.setStyleSheet("padding:5px 4px;font-size:11px;")
             b.clicked.connect(lambda _=False, m=mode, c=cols, s=spd: self._apply_anim_preset(m, c, s))
             pr_grid.addWidget(b, idx // 4, idx % 4)
         lay.addLayout(pr_grid)
