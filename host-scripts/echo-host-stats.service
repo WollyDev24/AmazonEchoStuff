@@ -1,0 +1,11 @@
+[Unit]
+Description=Push laptop temp, CPU, and RAM stats to Echo Dot echo-webui
+After=network-online.target
+
+[Service]
+ExecStart=/home/wolly/.local/bin/echo-host-stats.sh
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

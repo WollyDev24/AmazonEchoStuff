@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Echo Dot Control
+Comment=Control your 2nd Gen Echo Dot LEDs, animations, and services
+Exec=/home/wolly/.local/bin/echo-control
+Icon=/home/wolly/echo-control/echo-control.svg
+Terminal=false
+Categories=Utility;AudioVideo;
