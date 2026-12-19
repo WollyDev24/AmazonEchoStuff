@@ -1901,8 +1901,8 @@ func extractMapDBField(data []byte, key string) string {
 		abs := idx + pos
 		if abs >= 2 && data[abs-2] == wantCol0 {
 			col1 := int(data[abs-1])
-			if col1 >= 13 && (col1-13)%2 == 0 {
-				vLen := (col1 - 13) / 2
+			if col1 >= 12 {
+				vLen := (col1 - 12) / 2
 				start := abs + len(kb)
 				if start+vLen <= len(data) {
 					return strings.TrimSpace(string(data[start : start+vLen]))
