@@ -285,6 +285,7 @@ class EchoControlWindow(QMainWindow):
         self.workers: list[ApiWorker] = []
         self.all_anims: list[dict] = []
         self.sel_anim: str | None = None
+        self._last_presets = None
 
         self.sys_colors = {
             "volume": "#ffffff",
@@ -1033,6 +1034,9 @@ class EchoControlWindow(QMainWindow):
         self._run_api("preset_del", "/api/presets/delete", "POST", {"name": name})
 
     def _render_saved_presets(self, presets: list[dict]):
+        if presets == self._last_presets:
+            return
+        self._last_presets = presets
         while self.saved_presets_grid.count():
             it = self.saved_presets_grid.takeAt(0)
             if it.widget():
@@ -1053,6 +1057,7 @@ class EchoControlWindow(QMainWindow):
             bl.addWidget(b, 1)
             bl.addWidget(d)
             self.saved_presets_grid.addWidget(box, idx // 3, idx % 3)
+            box.show()
 
     def _apply_user_preset(self, p: dict):
         if p.get("colors"):
