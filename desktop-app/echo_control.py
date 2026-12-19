@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 import json
 import math
-import os
 import sys
 import urllib.parse
 import urllib.request
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -358,7 +358,7 @@ class EchoControlWindow(QMainWindow):
         nav_lay.setSpacing(6)
 
         self.nav_btns: list[QPushButton] = []
-        for idx, label in enumerate(["LED Ring", "Buttons", "System Colors", "Animations", "Device"]):
+        for idx, label in enumerate(["LED Ring", "Buttons", "System Colors", "Animations", "Wi-Fi", "Device"]):
             b = QPushButton(label)
             b.setObjectName("NavBtn")
             b.setCheckable(True)
@@ -393,9 +393,11 @@ class EchoControlWindow(QMainWindow):
         self._build_buttons_page()
         self._build_syscolors_page()
         self._build_anims_page()
+        self._build_wifi_page()
         self._build_device_page()
 
         self._switch_page(0)
+        self.load_device_info()
 
     def _switch_page(self, idx: int):
         self.stack.setCurrentIndex(idx)
@@ -666,6 +668,71 @@ class EchoControlWindow(QMainWindow):
         lay.addWidget(self.anim_msg)
         self.stack.addWidget(page)
 
+    def _build_wifi_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(20, 16, 20, 16)
+        lay.setSpacing(10)
+
+        hdr = QLabel("Wi-Fi Manager")
+        hdr.setFont(QFont("sans-serif", 12, QFont.Bold))
+        lay.addWidget(hdr)
+
+        self.wifi_cur_lbl = QLabel("Status: loading...")
+        self.wifi_cur_lbl.setObjectName("SubCard")
+        self.wifi_cur_lbl.setWordWrap(True)
+        lay.addWidget(self.wifi_cur_lbl)
+
+        scan_row = QHBoxLayout()
+        scan_b = QPushButton("Scan Nearby Wi-Fi")
+        scan_b.setObjectName("Primary")
+        scan_b.clicked.connect(self._wifi_scan)
+        saved_b = QPushButton("Refresh Saved")
+        saved_b.clicked.connect(self._wifi_saved)
+        scan_row.addWidget(scan_b)
+        scan_row.addWidget(saved_b)
+        lay.addLayout(scan_row)
+
+        self.wifi_list = QListWidget()
+        self.wifi_list.setMaximumHeight(165)
+        self.wifi_list.itemClicked.connect(self._on_wifi_clicked)
+        lay.addWidget(self.wifi_list)
+
+        conn_row = QHBoxLayout()
+        self.wifi_ssid_edit = QLineEdit()
+        self.wifi_ssid_edit.setPlaceholderText("SSID")
+        self.wifi_psk_edit = QLineEdit()
+        self.wifi_psk_edit.setPlaceholderText("Password (blank if open)")
+        self.wifi_psk_edit.setEchoMode(QLineEdit.Password)
+        conn_b = QPushButton("Connect")
+        conn_b.setObjectName("Primary")
+        conn_b.clicked.connect(self._wifi_connect)
+        conn_row.addWidget(self.wifi_ssid_edit, 1)
+        conn_row.addWidget(self.wifi_psk_edit, 1)
+        conn_row.addWidget(conn_b)
+        lay.addLayout(conn_row)
+
+        lay.addWidget(QLabel("<b>Saved Networks</b>"))
+        self.wifi_saved_list = QListWidget()
+        self.wifi_saved_list.setMaximumHeight(110)
+        lay.addWidget(self.wifi_saved_list)
+
+        sv_row = QHBoxLayout()
+        sw_b = QPushButton("Switch to Selected")
+        sw_b.clicked.connect(self._wifi_switch_saved)
+        rm_b = QPushButton("Forget Selected")
+        rm_b.setObjectName("Danger")
+        rm_b.clicked.connect(self._wifi_remove_saved)
+        sv_row.addWidget(sw_b)
+        sv_row.addWidget(rm_b)
+        lay.addLayout(sv_row)
+
+        self.wifi_msg = QLabel("")
+        self.wifi_msg.setStyleSheet("color:#64748B;")
+        lay.addWidget(self.wifi_msg)
+        lay.addStretch()
+        self.stack.addWidget(page)
+
     def _build_device_page(self):
         page = QWidget()
         lay = QVBoxLayout(page)
@@ -676,10 +743,7 @@ class EchoControlWindow(QMainWindow):
         hdr.setFont(QFont("sans-serif", 12, QFont.Bold))
         lay.addWidget(hdr)
 
-        img_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "EchoDot2ndGen.webp")
-        if not os.path.exists(img_path):
-            img_path = "/home/wolly/EchoDot2ndGen.webp"
-        pm = QPixmap(img_path)
+        pm = QPixmap("/home/wolly/EchoDot2ndGen.webp")
         if not pm.isNull():
             img_lbl = QLabel()
             img_lbl.setAlignment(Qt.AlignCenter)
@@ -694,6 +758,11 @@ class EchoControlWindow(QMainWindow):
         host_row.addWidget(self.host_edit)
         host_row.addWidget(conn_btn)
         lay.addLayout(host_row)
+
+        self.account_lbl = QLabel("Account: loading...")
+        self.account_lbl.setObjectName("SubCard")
+        self.account_lbl.setWordWrap(True)
+        lay.addWidget(self.account_lbl)
 
         self.stats_lbl = QLabel("Loading device stats...")
         self.stats_lbl.setObjectName("SubCard")
@@ -774,6 +843,7 @@ class EchoControlWindow(QMainWindow):
         self._start_stream()
         self.refresh_status()
         self.load_animations()
+        self.load_device_info()
 
     def _start_stream(self):
         if hasattr(self, "stream_thread") and self.stream_thread:
@@ -788,6 +858,45 @@ class EchoControlWindow(QMainWindow):
 
     def load_animations(self):
         self._run_api("anims", "/api/animations")
+
+    def load_device_info(self):
+        self._run_api("device", "/api/device")
+        self._wifi_saved()
+
+    def _wifi_scan(self):
+        self.wifi_msg.setText("Scanning nearby Wi-Fi networks...")
+        self._run_api("wifi_scan", "/api/wifi/scan")
+
+    def _wifi_saved(self):
+        self._run_api("wifi_saved", "/api/wifi/saved")
+
+    def _on_wifi_clicked(self, item: QListWidgetItem):
+        ssid = item.data(Qt.UserRole)
+        if ssid:
+            self.wifi_ssid_edit.setText(ssid)
+
+    def _wifi_connect(self):
+        ssid = self.wifi_ssid_edit.text().strip()
+        if not ssid:
+            return
+        self.wifi_msg.setText(f"Connecting to {ssid}...")
+        self._run_api("wifi_conn", "/api/wifi/connect", "POST", {"ssid": ssid, "psk": self.wifi_psk_edit.text()})
+
+    def _wifi_switch_saved(self):
+        it = self.wifi_saved_list.currentItem()
+        if not it:
+            return
+        nid = it.data(Qt.UserRole)
+        self.wifi_msg.setText("Switching network...")
+        self._run_api("wifi_conn", "/api/wifi/connect", "POST", {"id": nid})
+
+    def _wifi_remove_saved(self):
+        it = self.wifi_saved_list.currentItem()
+        if not it:
+            return
+        nid = it.data(Qt.UserRole)
+        if QMessageBox.question(self, "Forget", "Remove selected saved Wi-Fi network?") == QMessageBox.Yes:
+            self._run_api("wifi_rm", "/api/wifi/remove", "POST", {"id": nid})
 
     def _render_swatches(self):
         while self.swatch_row.count():
@@ -983,6 +1092,38 @@ class EchoControlWindow(QMainWindow):
                 self.sys_colors.update(data["theme"])
                 self._update_sys_buttons()
             self.sys_msg.setText("Stock animations restored!")
+        elif tag == "device" and isinstance(data, dict):
+            acc = data.get("account") or {}
+            self.account_lbl.setText(
+                f"<b>Logged-in Account</b><br>"
+                f"User: {acc.get('user_name', 'n/a')}   •   Device: {acc.get('device_name', 'n/a')}<br>"
+                f"Country: {acc.get('country', 'n/a')}   •   Region: {acc.get('region', 'n/a')}<br>"
+                f"Serial: {data.get('serial', 'n/a')}   •   {data.get('fireos', 'n/a')}"
+            )
+            w = data.get("wifi") or {}
+            self.wifi_cur_lbl.setText(
+                f"<b>Connected:</b> {w.get('ssid', 'n/a')}   ({w.get('ip_address', 'n/a')})<br>"
+                f"Signal: {w.get('rssi', 'n/a')} dBm   •   {w.get('key_mgmt', 'n/a')}   •   {w.get('freq', 'n/a')} MHz"
+            )
+        elif tag == "wifi_scan" and isinstance(data, dict):
+            self.wifi_list.clear()
+            for ap in data.get("networks") or []:
+                it = QListWidgetItem(f"{ap.get('ssid')}   ({ap.get('signal')} dBm)   {ap.get('flags', '')}")
+                it.setData(Qt.UserRole, ap.get("ssid"))
+                self.wifi_list.addItem(it)
+            self.wifi_msg.setText(f"Found {self.wifi_list.count()} networks")
+        elif tag == "wifi_saved" and isinstance(data, dict):
+            self.wifi_saved_list.clear()
+            for s in data.get("saved") or []:
+                it = QListWidgetItem(f"[{s.get('id')}]  {s.get('ssid')}  {s.get('flags', '')}")
+                it.setData(Qt.UserRole, s.get("id"))
+                self.wifi_saved_list.addItem(it)
+        elif tag == "wifi_conn":
+            self.wifi_msg.setText("Connect command sent! Refreshing...")
+            QTimer.singleShot(2500, self.load_device_info)
+        elif tag == "wifi_rm":
+            self.wifi_msg.setText("Network removed")
+            self._wifi_saved()
 
     def _on_api_err(self, tag: str, err: str):
         if tag == "status":

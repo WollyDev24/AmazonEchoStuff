@@ -1889,6 +1889,234 @@ func readMemMB() (int, int) {
 	return avail, total
 }
 
+func extractMapDBField(data []byte, key string) string {
+	kb := []byte(key)
+	wantCol0 := byte(len(kb)*2 + 13)
+	idx := 0
+	for {
+		pos := bytes.Index(data[idx:], kb)
+		if pos < 0 {
+			return ""
+		}
+		abs := idx + pos
+		if abs >= 2 && data[abs-2] == wantCol0 {
+			col1 := int(data[abs-1])
+			if col1 >= 13 && (col1-13)%2 == 0 {
+				vLen := (col1 - 13) / 2
+				start := abs + len(kb)
+				if start+vLen <= len(data) {
+					return strings.TrimSpace(string(data[start : start+vLen]))
+				}
+			}
+		}
+		idx = abs + len(kb)
+	}
+}
+
+func parseWpaStatus() map[string]string {
+	res := map[string]string{}
+	out := runCmd("wpa_cli", "-i", "wlan0", "status")
+	for _, line := range strings.Split(out, "\n") {
+		if eq := strings.IndexByte(line, '='); eq > 0 {
+			res[strings.TrimSpace(line[:eq])] = strings.TrimSpace(line[eq+1:])
+		}
+	}
+	sigOut := runCmd("wpa_cli", "-i", "wlan0", "signal_poll")
+	for _, line := range strings.Split(sigOut, "\n") {
+		if eq := strings.IndexByte(line, '='); eq > 0 {
+			k := strings.TrimSpace(line[:eq])
+			if k == "RSSI" || k == "LINKSPEED" {
+				res[strings.ToLower(k)] = strings.TrimSpace(line[eq+1:])
+			}
+		}
+	}
+	return res
+}
+
+func handleDeviceInfo(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	account := map[string]string{}
+	if db, err := os.ReadFile("/data/ace/kvstorage/map.db"); err == nil {
+		if v := extractMapDBField(db, "user_name"); v != "" {
+			account["user_name"] = v
+		}
+		if v := extractMapDBField(db, "reg_device_name"); v != "" {
+			account["device_name"] = v
+		}
+		if v := extractMapDBField(db, "country_of_residence"); v != "" {
+			account["country"] = v
+		}
+		if v := extractMapDBField(db, "reg_country_code"); v != "" {
+			account["region"] = v
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"serial":  runCmd("getprop", "ro.serialno"),
+		"model":   runCmd("getprop", "ro.product.model"),
+		"device":  runCmd("getprop", "ro.product.fos5_fos6_ab_name"),
+		"fireos":  runCmd("getprop", "ro.build.version.name"),
+		"account": account,
+		"wifi":    parseWpaStatus(),
+	})
+}
+
+func handleWifiScan(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	runCmd("wpa_cli", "-i", "wlan0", "scan")
+	time.Sleep(1200 * time.Millisecond)
+	out := runCmd("wpa_cli", "-i", "wlan0", "scan_results")
+	type wifiAP struct {
+		BSSID  string `json:"bssid"`
+		Freq   string `json:"freq"`
+		Signal int    `json:"signal"`
+		Flags  string `json:"flags"`
+		SSID   string `json:"ssid"`
+	}
+	seen := map[string]bool{}
+	var aps []wifiAP
+	for i, line := range strings.Split(out, "\n") {
+		if i == 0 || strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) < 5 {
+			continue
+		}
+		ssid := strings.TrimSpace(fields[4])
+		if ssid == "" || seen[ssid] {
+			continue
+		}
+		seen[ssid] = true
+		sig, _ := strconv.Atoi(strings.TrimSpace(fields[2]))
+		aps = append(aps, wifiAP{
+			BSSID:  strings.TrimSpace(fields[0]),
+			Freq:   strings.TrimSpace(fields[1]),
+			Signal: sig,
+			Flags:  strings.TrimSpace(fields[3]),
+			SSID:   ssid,
+		})
+	}
+	sort.Slice(aps, func(i, j int) bool { return aps[i].Signal > aps[j].Signal })
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"networks": aps})
+}
+
+func handleWifiSaved(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "GET only", http.StatusMethodNotAllowed)
+		return
+	}
+	out := runCmd("wpa_cli", "-i", "wlan0", "list_networks")
+	type savedNet struct {
+		ID    string `json:"id"`
+		SSID  string `json:"ssid"`
+		Flags string `json:"flags"`
+	}
+	var list []savedNet
+	for i, line := range strings.Split(out, "\n") {
+		if i == 0 || strings.TrimSpace(line) == "" {
+			continue
+		}
+		fields := strings.Split(line, "\t")
+		if len(fields) < 2 {
+			continue
+		}
+		flags := ""
+		if len(fields) >= 4 {
+			flags = strings.TrimSpace(fields[3])
+		}
+		list = append(list, savedNet{
+			ID:    strings.TrimSpace(fields[0]),
+			SSID:  strings.TrimSpace(fields[1]),
+			Flags: flags,
+		})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"saved": list})
+}
+
+func safeWpaString(s string) bool {
+	return !strings.ContainsAny(s, "\"\n\r\t\\")
+}
+
+func handleWifiConnect(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID   string `json:"id"`
+		SSID string `json:"ssid"`
+		PSK  string `json:"psk"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	id := strings.TrimSpace(req.ID)
+	if id != "" {
+		if _, err := strconv.Atoi(id); err != nil {
+			http.Error(w, "invalid network id", http.StatusBadRequest)
+			return
+		}
+		runCmd("wpa_cli", "-i", "wlan0", "select_network", id)
+		runCmd("wpa_cli", "-i", "wlan0", "save_config")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": id})
+		return
+	}
+	ssid := strings.TrimSpace(req.SSID)
+	if ssid == "" || !safeWpaString(ssid) || !safeWpaString(req.PSK) {
+		http.Error(w, "invalid ssid or password", http.StatusBadRequest)
+		return
+	}
+	newID := strings.TrimSpace(runCmd("wpa_cli", "-i", "wlan0", "add_network"))
+	if _, err := strconv.Atoi(newID); err != nil {
+		http.Error(w, "add_network failed: "+newID, http.StatusInternalServerError)
+		return
+	}
+	runCmd("wpa_cli", "-i", "wlan0", "set_network", newID, "ssid", `"`+ssid+`"`)
+	if req.PSK != "" {
+		runCmd("wpa_cli", "-i", "wlan0", "set_network", newID, "psk", `"`+req.PSK+`"`)
+	} else {
+		runCmd("wpa_cli", "-i", "wlan0", "set_network", newID, "key_mgmt", "NONE")
+	}
+	runCmd("wpa_cli", "-i", "wlan0", "enable_network", newID)
+	runCmd("wpa_cli", "-i", "wlan0", "select_network", newID)
+	runCmd("wpa_cli", "-i", "wlan0", "save_config")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": newID, "ssid": ssid})
+}
+
+func handleWifiRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, err := strconv.Atoi(req.ID); err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	runCmd("wpa_cli", "-i", "wlan0", "remove_network", req.ID)
+	runCmd("wpa_cli", "-i", "wlan0", "save_config")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+}
+
 func handleStatus(w http.ResponseWriter, r *http.Request) {
 	mu.Lock()
 	st := curState
@@ -2756,6 +2984,11 @@ func main() {
 	http.HandleFunc("/api/host-stats", handleHostStats)
 	http.HandleFunc("/api/music/events", handleMusicEvents)
 	http.HandleFunc("/api/status", handleStatus)
+	http.HandleFunc("/api/device", handleDeviceInfo)
+	http.HandleFunc("/api/wifi/scan", handleWifiScan)
+	http.HandleFunc("/api/wifi/saved", handleWifiSaved)
+	http.HandleFunc("/api/wifi/connect", handleWifiConnect)
+	http.HandleFunc("/api/wifi/remove", handleWifiRemove)
 	http.HandleFunc("/api/service", handleService)
 	http.HandleFunc("/api/system-theme", handleSystemThemeGet)
 	http.HandleFunc("/api/system-theme/apply", handleSystemThemeApply)
