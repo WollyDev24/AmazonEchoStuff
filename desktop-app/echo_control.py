@@ -414,8 +414,8 @@ class EchoControlWindow(QMainWindow):
     def _build_led_page(self):
         page = QWidget()
         lay = QVBoxLayout(page)
-        lay.setContentsMargins(18, 14, 18, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(16, 10, 16, 10)
+        lay.setSpacing(5)
 
         hdr = QLabel("LED Ring Inspector")
         hdr.setFont(QFont("sans-serif", 12, QFont.Bold))
@@ -469,7 +469,7 @@ class EchoControlWindow(QMainWindow):
 
         lay.addWidget(QLabel("<b>Modes</b>"))
         m_grid = QGridLayout()
-        m_grid.setSpacing(5)
+        m_grid.setSpacing(4)
         modes = [
             ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"), ("Breathe", "breathe"),
             ("Comet", "comet"), ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"),
@@ -487,7 +487,7 @@ class EchoControlWindow(QMainWindow):
 
         lay.addWidget(QLabel("<b>Animated Presets</b>"))
         pr_grid = QGridLayout()
-        pr_grid.setSpacing(5)
+        pr_grid.setSpacing(4)
         presets = [
             ("Comet", "comet", ["#00e5ff", "#ff00aa"], 50),
             ("Aurora", "aurora", ["#00ff87", "#00e5ff", "#7b2cbf", "#00b4d8"], 35),
@@ -522,9 +522,9 @@ class EchoControlWindow(QMainWindow):
         sav_hdr.addWidget(save_p_btn)
         lay.addLayout(sav_hdr)
 
-        self.saved_presets_row = QHBoxLayout()
-        self.saved_presets_row.setSpacing(5)
-        lay.addLayout(self.saved_presets_row)
+        self.saved_presets_grid = QGridLayout()
+        self.saved_presets_grid.setSpacing(4)
+        lay.addLayout(self.saved_presets_grid)
         lay.addStretch()
 
         self._render_swatches()
@@ -579,9 +579,9 @@ class EchoControlWindow(QMainWindow):
         sav_hdr.addWidget(save_p_btn)
         lay.addLayout(sav_hdr)
 
-        self.saved_presets_row = QHBoxLayout()
-        self.saved_presets_row.setSpacing(5)
-        lay.addLayout(self.saved_presets_row)
+        self.saved_presets_grid = QGridLayout()
+        self.saved_presets_grid.setSpacing(4)
+        lay.addLayout(self.saved_presets_grid)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -644,9 +644,9 @@ class EchoControlWindow(QMainWindow):
         sav_hdr.addWidget(save_p_btn)
         lay.addLayout(sav_hdr)
 
-        self.saved_presets_row = QHBoxLayout()
-        self.saved_presets_row.setSpacing(5)
-        lay.addLayout(self.saved_presets_row)
+        self.saved_presets_grid = QGridLayout()
+        self.saved_presets_grid.setSpacing(4)
+        lay.addLayout(self.saved_presets_grid)
         lay.addStretch()
         self._update_sys_buttons()
         self.stack.addWidget(page)
@@ -778,9 +778,9 @@ class EchoControlWindow(QMainWindow):
         sav_hdr.addWidget(save_p_btn)
         lay.addLayout(sav_hdr)
 
-        self.saved_presets_row = QHBoxLayout()
-        self.saved_presets_row.setSpacing(5)
-        lay.addLayout(self.saved_presets_row)
+        self.saved_presets_grid = QGridLayout()
+        self.saved_presets_grid.setSpacing(4)
+        lay.addLayout(self.saved_presets_grid)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -842,9 +842,9 @@ class EchoControlWindow(QMainWindow):
         sav_hdr.addWidget(save_p_btn)
         lay.addLayout(sav_hdr)
 
-        self.saved_presets_row = QHBoxLayout()
-        self.saved_presets_row.setSpacing(5)
-        lay.addLayout(self.saved_presets_row)
+        self.saved_presets_grid = QGridLayout()
+        self.saved_presets_grid.setSpacing(4)
+        lay.addLayout(self.saved_presets_grid)
         lay.addStretch()
         self.stack.addWidget(page)
 
@@ -1033,12 +1033,16 @@ class EchoControlWindow(QMainWindow):
         self._run_api("preset_del", "/api/presets/delete", "POST", {"name": name})
 
     def _render_saved_presets(self, presets: list[dict]):
-        while self.saved_presets_row.count():
-            it = self.saved_presets_row.takeAt(0)
+        while self.saved_presets_grid.count():
+            it = self.saved_presets_grid.takeAt(0)
             if it.widget():
                 it.widget().deleteLater()
-        for p in presets or []:
+        for idx, p in enumerate(presets or []):
             name = p.get("name", "")
+            box = QWidget()
+            bl = QHBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(2)
             b = QPushButton(name)
             b.setStyleSheet("padding:4px 8px;font-size:11px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;")
             b.clicked.connect(lambda _=False, pr=p: self._apply_user_preset(pr))
@@ -1046,8 +1050,9 @@ class EchoControlWindow(QMainWindow):
             d.setFixedWidth(22)
             d.setStyleSheet("padding:4px 2px;font-size:11px;background:#FEE2E2;color:#DC2626;border:none;")
             d.clicked.connect(lambda _=False, n=name: self._delete_user_preset(n))
-            self.saved_presets_row.addWidget(b)
-            self.saved_presets_row.addWidget(d)
+            bl.addWidget(b, 1)
+            bl.addWidget(d)
+            self.saved_presets_grid.addWidget(box, idx // 3, idx % 3)
 
     def _apply_user_preset(self, p: dict):
         if p.get("colors"):
