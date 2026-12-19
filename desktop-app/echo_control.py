@@ -325,6 +325,7 @@ class EchoControlWindow(QMainWindow):
         topbar.setFixedHeight(54)
         tb_lay = QHBoxLayout(topbar)
         tb_lay.setContentsMargins(18, 0, 18, 0)
+        tb_lay.setSpacing(8)
 
         dev_lbl = QLabel("Echo Dot 2nd Gen")
         dev_lbl.setFont(QFont("sans-serif", 13, QFont.Bold))
@@ -333,11 +334,13 @@ class EchoControlWindow(QMainWindow):
 
         self.laptop_pill = QLabel("Laptop: --")
         self.laptop_pill.setObjectName("HeaderPill")
-        tb_lay.addWidget(self.laptop_pill)
+        self.laptop_pill.setFixedHeight(26)
+        tb_lay.addWidget(self.laptop_pill, alignment=Qt.AlignVCenter)
 
         self.conn_pill = QLabel("●  Connected")
         self.conn_pill.setObjectName("ConnPill")
-        tb_lay.addWidget(self.conn_pill)
+        self.conn_pill.setFixedHeight(26)
+        tb_lay.addWidget(self.conn_pill, alignment=Qt.AlignVCenter)
         outer.addWidget(topbar)
 
         # 3-PANE BODY: Left Nav | Echo Stage (left of inspector) | Right Inspector
@@ -721,8 +724,8 @@ class EchoControlWindow(QMainWindow):
             QFrame#Stage { background-color: #F8FAFC; }
             QFrame#Inspector { background-color: #FFFFFF; border-left: 1px solid #E2E8F0; }
             QFrame#SubCard { background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px; }
-            QLabel#HeaderPill { background-color: #F1F5F9; color: #334155; border-radius: 12px; padding: 4px 10px; font-size: 12px; }
-            QLabel#ConnPill { background-color: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; border-radius: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600; }
+            QLabel#HeaderPill { background-color: #F1F5F9; color: #334155; border-radius: 13px; padding: 2px 10px; font-size: 11px; }
+            QLabel#ConnPill { background-color: #ECFDF5; color: #059669; border: 1px solid #A7F3D0; border-radius: 13px; padding: 2px 10px; font-size: 11px; font-weight: 600; }
             QPushButton#NavBtn {
                 text-align: left;
                 background-color: transparent;
@@ -926,7 +929,7 @@ class EchoControlWindow(QMainWindow):
             self.cur_mode = data.get("mode", "alexa")
             self.stage.set_mode(self.cur_mode)
             self.conn_pill.setText("●  Connected")
-            self.conn_pill.setStyleSheet("background-color:#ECFDF5;color:#059669;border:1px solid #A7F3D0;border-radius:12px;padding:4px 12px;font-size:12px;font-weight:600;")
+            self.conn_pill.setStyleSheet("background-color:#ECFDF5;color:#059669;border:1px solid #A7F3D0;border-radius:13px;padding:2px 10px;font-size:11px;font-weight:600;")
             self.stats_lbl.setText(
                 f"Uptime: {data.get('uptime_min', 0)}m   |   RAM: {data.get('mem_avail_mb', 0)} / {data.get('mem_total_mb', 0)} MB\n"
                 f"Alexa (puffin): {data.get('puffin', 'n/a')}   |   OTA: {data.get('ace_otad', 'n/a')}"
@@ -984,7 +987,7 @@ class EchoControlWindow(QMainWindow):
     def _on_api_err(self, tag: str, err: str):
         if tag == "status":
             self.conn_pill.setText("●  Disconnected")
-            self.conn_pill.setStyleSheet("background-color:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:12px;padding:4px 12px;font-size:12px;font-weight:600;")
+            self.conn_pill.setStyleSheet("background-color:#FEF2F2;color:#DC2626;border:1px solid #FECACA;border-radius:13px;padding:2px 10px;font-size:11px;font-weight:600;")
         elif tag.startswith("sys_"):
             self.sys_msg.setText(f"Error: {err}")
         elif tag.startswith("anim_"):
