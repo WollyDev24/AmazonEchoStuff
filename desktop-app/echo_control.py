@@ -246,6 +246,14 @@ class EchoStageWidget(QWidget):
                 "Mute Button",
                 "Prev in Music Mode",
             )
+            self._draw_callout(
+                p,
+                QPointF(cx - btn_r, cy),
+                QPointF(cx - r_outer * 0.85, cy),
+                QRectF(16, cy - 24, box_w, 48),
+                "Volume -",
+                "2x Live Visualizer",
+            )
 
 
 class GradientBar(QWidget):
@@ -563,13 +571,16 @@ class EchoControlWindow(QMainWindow):
             lay.addWidget(card)
 
         row = QHBoxLayout()
-        b1 = QPushButton("Switch to Music Mode")
+        b1 = QPushButton("Music Mode")
         b1.setObjectName("Primary")
         b1.clicked.connect(lambda: self.set_led_mode("music"))
-        b2 = QPushButton("Switch to Monitor")
+        b2 = QPushButton("Monitor Mode")
         b2.clicked.connect(lambda: self.set_led_mode("monitor"))
+        b3 = QPushButton("Visualizer")
+        b3.clicked.connect(lambda: self.set_led_mode("visualizer"))
         row.addWidget(b1)
         row.addWidget(b2)
+        row.addWidget(b3)
         lay.addLayout(row)
         lay.addStretch()
         self.stack.addWidget(page)
