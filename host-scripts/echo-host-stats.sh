@@ -2,6 +2,15 @@
 set -u
 BASE="http://192.168.0.198:8080"
 PARGS="--ignore-player=kdeconnect"
+VIS_PID=""
+
+stop_vis() {
+  if [ -n "$VIS_PID" ] && kill -0 "$VIS_PID" 2>/dev/null; then
+    kill "$VIS_PID" 2>/dev/null || true
+    wait "$VIS_PID" 2>/dev/null || true
+  fi
+  VIS_PID=""
+}
 
 listen_music_events() {
   while true; do
@@ -27,7 +36,7 @@ listen_music_events() {
 
 listen_music_events &
 EVT_PID=$!
-trap 'kill $EVT_PID 2>/dev/null || true' EXIT
+trap 'stop_vis; kill $EVT_PID 2>/dev/null || true' EXIT
 
 read -r _ u1 n1 s1 i1 w1 q1 sq1 _ < /proc/stat
 prev_total=$((u1 + n1 + s1 + i1 + w1 + q1 + sq1))
@@ -80,6 +89,15 @@ while true; do
     fi
   fi
 
-  curl -s --max-time 1 -X POST "$BASE/api/host-stats" -H 'Content-Type: application/json' \
-    -d "{\"temp_c\":$temp_c,\"cpu\":$cpu,\"ram\":$ram,\"music_pos\":${m_pos:-0},\"music_len\":${m_len:-0},\"music_playing\":$m_play,\"music_colors\":$art_colors}" >/dev/null 2>&1 || true
+  resp=$(curl -s --max-time 1 -X POST "$BASE/api/host-stats" -H 'Content-Type: application/json' \
+    -d "{\"temp_c\":$temp_c,\"cpu\":$cpu,\"ram\":$ram,\"music_pos\":${m_pos:-0},\"music_len\":${m_len:-0},\"music_playing\":$m_play,\"music_colors\":$art_colors}" 2>/dev/null || true)
+
+  if echo "$resp" | grep -q '"mode":"visualizer"'; then
+    if [ -z "$VIS_PID" ] || ! kill -0 "$VIS_PID" 2>/dev/null; then
+      python3 /home/wolly/.local/bin/echo-audio-vis.py 192.168.0.198 8081 >/dev/null 2>&1 &
+      VIS_PID=$!
+    fi
+  else
+    stop_vis
+  fi
 done

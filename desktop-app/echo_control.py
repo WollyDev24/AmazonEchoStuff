@@ -476,8 +476,8 @@ class EchoControlWindow(QMainWindow):
             ("Comet", "comet"), ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"),
             ("Pulse", "pulse"), ("Police", "police"), ("K.I.T.T.", "kitt"), ("Plasma", "plasma"), ("Orbit", "meteor"),
             ("Ripple", "ripple"), ("Storm", "storm"), ("Wipe", "wipe"), ("Mirror", "mirror"), ("Chase", "chase"),
-            ("Matrix", "matrix"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Off", "off"),
-            ("Alexa", "restore"),
+            ("Matrix", "matrix"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Visualizer", "visualizer"),
+            ("Off", "off"), ("Alexa", "restore"),
         ]
         for idx, (lbl, mode) in enumerate(modes):
             b = QPushButton(lbl)
@@ -549,7 +549,7 @@ class EchoControlWindow(QMainWindow):
         for title, desc in [
             ("Alexa Action Button", "• Single click: Wake Alexa (or Next track in Music Mode)\n• Double click: Toggle Music Progress Mode\n• Long press (500ms): Toggle Laptop Monitor Mode"),
             ("Mute Button", "• Normal mode: Hardware + software mic mute\n• Music mode: Previous track"),
-            ("Volume + / -", "• Normal mode: Echo Dot volume\n• Music mode: Laptop volume ±5%"),
+            ("Volume + / -", "• Normal mode: Echo Dot volume (2x Vol- = Live Music Visualizer)\n• Music mode: Laptop volume ±5%"),
         ]:
             card = QFrame()
             card.setObjectName("SubCard")

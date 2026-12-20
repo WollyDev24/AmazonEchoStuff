@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -96,6 +97,8 @@ var (
 	ev2Fd        atomic.Uintptr
 	uinputFile   *os.File
 	uinputMu     sync.Mutex
+	visLevels    [12]float64
+	visLastAt    atomic.Int64
 	stopCh       chan struct{}
 	curState = SavedState{
 		Mode:        "alexa",
@@ -359,7 +362,7 @@ func toggleSpecialMode(targetMode string) {
 	defer mu.Unlock()
 	cur := curState.Mode
 	if cur != targetMode {
-		if cur != "monitor" && cur != "music" {
+		if cur != "monitor" && cur != "music" && cur != "visualizer" {
 			curState.SavedConfig = &SavedRingConfig{
 				Mode:    curState.Mode,
 				Colors:  append([]string(nil), curState.Colors...),
@@ -377,7 +380,7 @@ func toggleSpecialMode(targetMode string) {
 	} else {
 		sc := curState.SavedConfig
 		curState.SavedConfig = nil
-		if sc != nil && sc.Mode != "" && sc.Mode != "monitor" && sc.Mode != "music" {
+		if sc != nil && sc.Mode != "" && sc.Mode != "monitor" && sc.Mode != "music" && sc.Mode != "visualizer" {
 			co := sc.Coexist
 			_ = applyLEDLocked(ledReq{
 				Mode:      sc.Mode,
@@ -411,8 +414,44 @@ func watchButtons() {
 
 	var btnMu sync.Mutex
 	var lastVolDown time.Time
+	var lastVolPress time.Time
+	var volDownCount int
+	var volDownTimer *time.Timer
+
+	triggerVolDown := func() {
+		btnMu.Lock()
+		if time.Since(lastVolPress) < 160*time.Millisecond {
+			btnMu.Unlock()
+			return
+		}
+		lastVolPress = time.Now()
+		volDownCount++
+		if volDownCount == 1 {
+			if volDownTimer != nil {
+				volDownTimer.Stop()
+			}
+			volDownTimer = time.AfterFunc(450*time.Millisecond, func() {
+				btnMu.Lock()
+				volDownCount = 0
+				btnMu.Unlock()
+			})
+			btnMu.Unlock()
+		} else if volDownCount >= 2 {
+			volDownCount = 0
+			if volDownTimer != nil {
+				volDownTimer.Stop()
+				volDownTimer = nil
+			}
+			btnMu.Unlock()
+			toggleSpecialMode("visualizer")
+			return
+		}
+	}
 
 	handleKey := func(code uint16) {
+		if code == 114 { // KEY_VOLUMEDOWN
+			triggerVolDown()
+		}
 		mu.Lock()
 		isMusic := (curState.Mode == "music")
 		mu.Unlock()
@@ -517,10 +556,10 @@ func watchButtons() {
 						}
 						btnMu.Unlock()
 						mu.Lock()
-						inMusic := (curState.Mode == "music")
+						curM := curState.Mode
 						mu.Unlock()
-						if inMusic {
-							toggleSpecialMode("music")
+						if curM == "music" || curM == "visualizer" {
+							toggleSpecialMode(curM)
 						} else {
 							toggleSpecialMode("monitor")
 						}
@@ -579,8 +618,13 @@ func watchButtons() {
 							handleKey(ev.Code)
 						}
 					}
-				} else if hasUinput {
-					emitUinputEvent(ev.Type, ev.Code, ev.Value)
+				} else {
+					if ev.Value == 1 && ev.Code == 114 {
+						triggerVolDown()
+					}
+					if hasUinput {
+						emitUinputEvent(ev.Type, ev.Code, ev.Value)
+					}
 				}
 			}
 		}
@@ -640,8 +684,76 @@ func handleHostStats(w http.ResponseWriter, r *http.Request) {
 	frameMu.Lock()
 	hostStats = req
 	frameMu.Unlock()
+	mu.Lock()
+	mode := curState.Mode
+	mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "mode": mode})
+}
+
+func startVisualizerUDP() {
+	addr, err := net.ResolveUDPAddr("udp", ":8081")
+	if err != nil {
+		return
+	}
+	conn, err := net.ListenUDP("udp", addr)
+	if err != nil {
+		return
+	}
+	buf := make([]byte, 256)
+	for {
+		n, _, err := conn.ReadFromUDP(buf)
+		if err != nil {
+			continue
+		}
+		if n >= 12 {
+			frameMu.Lock()
+			for i := 0; i < 12; i++ {
+				visLevels[i] = float64(buf[i]) / 255.0
+			}
+			frameMu.Unlock()
+			visLastAt.Store(time.Now().Unix())
+		}
+	}
+}
+
+func buildVisualizerFrame(cols [][3]int, bright, tick int) string {
+	frameMu.RLock()
+	lvls := visLevels
+	mc := hostStats.MusicColors
+	frameMu.RUnlock()
+
+	if len(mc) > 0 {
+		if parsed, err := parseColors(mc); err == nil {
+			cols = parsed
+		}
+	}
+	if len(cols) == 0 {
+		cols = [][3]int{{0, 229, 255}, {255, 0, 170}}
+	}
+
+	stale := (time.Now().Unix() - visLastAt.Load()) > 3
+	var sb strings.Builder
+	for i := 0; i < 12; i++ {
+		v := lvls[i]
+		if stale {
+			v = 0.08 + 0.08*math.Sin(float64(tick)*0.15+float64(i)*0.5)
+		}
+		if v < 0.04 {
+			v = 0.04
+		} else if v > 1.0 {
+			v = 1.0
+		}
+		pos := float64(i) / 12.0 * float64(len(cols))
+		idx := int(pos) % len(cols)
+		next := (idx + 1) % len(cols)
+		t := pos - math.Floor(pos)
+		r := (float64(cols[idx][0])*(1-t) + float64(cols[next][0])*t) * v * float64(bright) / 100.0
+		g := (float64(cols[idx][1])*(1-t) + float64(cols[next][1])*t) * v * float64(bright) / 100.0
+		b := (float64(cols[idx][2])*(1-t) + float64(cols[next][2])*t) * v * float64(bright) / 100.0
+		fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(int(math.Round(r))), clampByte(int(math.Round(g))), clampByte(int(math.Round(b))))
+	}
+	return sb.String()
 }
 
 func handleLEDStream(w http.ResponseWriter, r *http.Request) {
@@ -814,6 +926,9 @@ func runCmd(name string, args ...string) string {
 func ensureFirewall(port string) {
 	if exec.Command("iptables", "-C", "INPUT", "-p", "tcp", "--dport", port, "-j", "ACCEPT").Run() != nil {
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "tcp", "--dport", port, "-j", "ACCEPT").Run()
+	}
+	if exec.Command("iptables", "-C", "INPUT", "-p", "udp", "--dport", "8081", "-j", "ACCEPT").Run() != nil {
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", "8081", "-j", "ACCEPT").Run()
 	}
 }
 
@@ -1403,7 +1518,7 @@ func applyLEDLocked(req ledReq, persist bool) error {
 		setInputGrab(false)
 	}
 
-	if curState.Coexist && req.Mode != "restore" && req.Mode != "alexa" && req.Mode != "off" && req.Mode != "monitor" && req.Mode != "music" {
+	if curState.Coexist && req.Mode != "restore" && req.Mode != "alexa" && req.Mode != "off" && req.Mode != "monitor" && req.Mode != "music" && req.Mode != "visualizer" {
 		list := req.Colors
 		if req.Mode == "rainbow" {
 			list = []string{"ff0000", "ffff00", "00ff00", "00ffff", "0000ff", "ff00ff"}
@@ -1654,6 +1769,33 @@ func applyLEDLocked(req ledReq, persist bool) error {
 					}
 					_ = writeFrame(sb.String())
 					phase = math.Mod(phase+step, 1.0)
+				}
+			}
+		}()
+	case "visualizer":
+		cols, err := parseColors(req.Colors)
+		if err != nil {
+			cols = [][3]int{{0, 229, 255}, {255, 0, 170}}
+		}
+		curState.Mode = "visualizer"
+		if len(normColors) > 0 {
+			curState.Colors = normColors
+		}
+		runCmd("stop", "ledcontroller")
+		ch := make(chan struct{})
+		stopCh = ch
+		bright := req.Bright
+		go func() {
+			ticker := time.NewTicker(33 * time.Millisecond)
+			defer ticker.Stop()
+			tick := 0
+			for {
+				_ = writeFrame(buildVisualizerFrame(cols, bright, tick))
+				tick++
+				select {
+				case <-ch:
+					return
+				case <-ticker.C:
 				}
 			}
 		}()
@@ -3304,6 +3446,7 @@ func main() {
 	mu.Unlock()
 
 	go watchButtons()
+	go startVisualizerUDP()
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -3458,6 +3601,7 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button data-mode="off" onclick="setLed('off')">Off</button>
       <button data-mode="monitor" onclick="setLed('monitor')">Laptop Monitor</button>
       <button data-mode="music" onclick="setLed('music')">Music Progress</button>
+      <button data-mode="visualizer" onclick="setLed('visualizer')">Visualizer</button>
       <button data-mode="alexa" onclick="setLed('restore')">Alexa LEDs</button>
     </div>
   </div>
