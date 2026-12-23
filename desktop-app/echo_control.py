@@ -376,6 +376,28 @@ class MiniRingWidget(QWidget):
             lvl = (1.0 - dist / 2.2) ** 2.2 if dist < 2.2 else 0.05
             col = c[i % n]
             return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m == "radar":
+            head = p * 12.0
+            ah = (i - head) % 12.0
+            lvl = (1 - ah / 0.8) ** 1.5 if ah < 0.8 else (max(0.04, (1 - (12 - ah) / 6.5) ** 2.2) if 12 - ah < 6.5 else 0.04)
+            col = c[0]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m == "dna":
+            t = p * 2.0 * math.pi
+            a = i * math.pi / 6.0
+            s1 = ((math.sin(a * 2.0 - t) + 1.0) / 2.0) ** 2.0
+            s2 = ((math.sin(a * 2.0 - t + math.pi) + 1.0) / 2.0) ** 2.0
+            return QColor(min(255, int(c[0][0]*s1+c[-1][0]*s2)), min(255, int(c[0][1]*s1+c[-1][1]*s2)), min(255, int(c[0][2]*s1+c[-1][2]*s2)))
+        if m == "waterfall":
+            d = float(i if i <= 6 else 12 - i)
+            w1 = ((math.sin(d * 1.1 - p * 12.0) + 1.0) / 2.0) ** 2.0
+            lvl = 0.15 + 0.85 * w1
+            col = c[i % n]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m == "prism":
+            t = p * 2.0 * math.pi
+            a = i * math.pi / 6.0
+            return QColor(int(255*((math.sin(a+t)+1)/2)**1.8), int(255*((math.sin(a+t*2+2.1)+1)/2)**1.8), int(255*((math.sin(a-t+4.2)+1)/2)**1.8))
         # sparkle / confetti
         v = ((math.sin(p * 4 * math.pi + i * 2.7) + 1.0) / 2.0) ** 3.0
         col = c[i % n]
@@ -642,7 +664,7 @@ class EchoControlWindow(QMainWindow):
             m_grid.addWidget(b, idx // 3, idx % 3)
         lay.addLayout(m_grid)
 
-        more_eff = QPushButton("Browse All 22 Animated Effects →")
+        more_eff = QPushButton("Browse All 26 Animated Effects →")
         more_eff.setObjectName("Primary")
         more_eff.clicked.connect(lambda: self._switch_page(1))
         lay.addWidget(more_eff)
@@ -707,6 +729,10 @@ class EchoControlWindow(QMainWindow):
             ("Synthwave", "spin", ["#ff0080", "#7928ca", "#00e5ff"], 55, "Smooth ring spin"),
             ("Ocean", "breathe", ["#0077b6", "#00b4d8", "#90e0ef"], 25, "Smooth breathing"),
             ("Police", "police", ["#ff0000", "#0044ff"], 50, "Red/blue strobe"),
+            ("Sonar Radar", "radar", ["#00ff87", "#00e5ff"], 45, "Sweeping radar & blip"),
+            ("DNA Helix", "dna", ["#00e5ff", "#ff00aa"], 45, "Intertwined strands"),
+            ("Waterfall", "waterfall", ["#00b4d8", "#0077b6", "#90e0ef"], 45, "Cascading aqua flow"),
+            ("Prism", "prism", ["#ff0080", "#00ff87", "#00e5ff"], 40, "Chromatic dispersion"),
         ]
 
         self.mini_rings: list[MiniRingWidget] = []

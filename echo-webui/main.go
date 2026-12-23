@@ -1471,6 +1471,81 @@ func generateLayer0Anim(mode string, cols [][3]int, bright, speed int) string {
 			}
 			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
 		}
+	case "radar":
+		for f := 0; f < 72; f++ {
+			head := float64(f) / 6.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				ahead := math.Mod(float64(i)-head+12.0, 12.0)
+				lvl := 0.04
+				if ahead < 0.8 {
+					lvl = math.Pow(1.0-ahead/0.8, 1.5)
+				} else if 12.0-ahead < 6.5 {
+					lvl = math.Max(0.04, math.Pow(1.0-(12.0-ahead)/6.5, 2.2))
+				}
+				c := cols[0]
+				if i == 3 && ahead > 2.0 && ahead < 6.0 {
+					// Subtle sonar blip echo
+					c = cols[len(cols)-1]
+					lvl = math.Max(lvl, 0.35*math.Sin((ahead-2.0)/4.0*math.Pi))
+				}
+				fmt.Fprintf(&sb, "%02x%02x%02x",
+					clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "dna":
+		c1 := cols[0]
+		c2 := cols[len(cols)-1]
+		for f := 0; f < 72; f++ {
+			t := 2.0 * math.Pi * float64(f) / 72.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				a := float64(i) * math.Pi / 6.0
+				s1 := math.Pow((math.Sin(a*2.0-t)+1.0)/2.0, 2.0)
+				s2 := math.Pow((math.Sin(a*2.0-t+math.Pi)+1.0)/2.0, 2.0)
+				r := clampByte(int(math.Round((float64(c1[0])*s1 + float64(c2[0])*s2) * float64(bright) / 100.0)))
+				g := clampByte(int(math.Round((float64(c1[1])*s1 + float64(c2[1])*s2) * float64(bright) / 100.0)))
+				b := clampByte(int(math.Round((float64(c1[2])*s1 + float64(c2[2])*s2) * float64(bright) / 100.0)))
+				fmt.Fprintf(&sb, "%02x%02x%02x", r, g, b)
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "waterfall":
+		for f := 0; f < 72; f++ {
+			p := float64(f) / 6.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				d := float64(i)
+				if d > 6.0 {
+					d = 12.0 - d
+				}
+				w1 := math.Pow((math.Sin(d*1.1-p)+1.0)/2.0, 2.0)
+				w2 := math.Pow((math.Sin(d*2.1-p*1.5)+1.0)/2.0, 2.5)
+				lvl := 0.15 + 0.85*(w1*0.65+w2*0.35)
+				c := cols[i%len(cols)]
+				r := clampByte(int(math.Round((float64(c[0])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+				g := clampByte(int(math.Round((float64(c[1])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+				b := clampByte(int(math.Round((float64(c[2])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+				fmt.Fprintf(&sb, "%02x%02x%02x", r, g, b)
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "prism":
+		for f := 0; f < 72; f++ {
+			t := 2.0 * math.Pi * float64(f) / 72.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				a := float64(i) * math.Pi / 6.0
+				r := math.Pow((math.Sin(a+t)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+				g := math.Pow((math.Sin(a+t*2.0+2.1)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+				b := math.Pow((math.Sin(a-t+4.2)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+				fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(int(math.Round(r))), clampByte(int(math.Round(g))), clampByte(int(math.Round(b))))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -1638,7 +1713,7 @@ func applyLEDLocked(req ledReq, persist bool) error {
 	}
 
 	switch req.Mode {
-	case "kitt", "plasma", "meteor", "ripple", "storm", "candle", "wipe", "mirror", "chase", "matrix", "lava", "bouncing", "twinkle", "confetti":
+	case "kitt", "plasma", "meteor", "ripple", "storm", "candle", "wipe", "mirror", "chase", "matrix", "lava", "bouncing", "twinkle", "confetti", "radar", "dna", "waterfall", "prism":
 		cols, err := parseColors(req.Colors)
 		if err != nil {
 			return err
@@ -1838,6 +1913,64 @@ func applyLEDLocked(req ledReq, persist bool) error {
 								clampByte(int(math.Round(float64(c[0])*v*float64(bright)/100.0))),
 								clampByte(int(math.Round(float64(c[1])*v*float64(bright)/100.0))),
 								clampByte(int(math.Round(float64(c[2])*v*float64(bright)/100.0))))
+						}
+					case "radar":
+						head := phase * 12.0
+						for i := 0; i < 12; i++ {
+							ahead := math.Mod(float64(i)-head+12.0, 12.0)
+							lvl := 0.04
+							if ahead < 0.8 {
+								lvl = math.Pow(1.0-ahead/0.8, 1.5)
+							} else if 12.0-ahead < 6.5 {
+								lvl = math.Max(0.04, math.Pow(1.0-(12.0-ahead)/6.5, 2.2))
+							}
+							c := cols[0]
+							if i == 3 && ahead > 2.0 && ahead < 6.0 {
+								c = cols[len(cols)-1]
+								lvl = math.Max(lvl, 0.35*math.Sin((ahead-2.0)/4.0*math.Pi))
+							}
+							fmt.Fprintf(&sb, "%02x%02x%02x",
+								clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+						}
+					case "dna":
+						c1 := cols[0]
+						c2 := cols[len(cols)-1]
+						t := phase * 2.0 * math.Pi
+						for i := 0; i < 12; i++ {
+							a := float64(i) * math.Pi / 6.0
+							s1 := math.Pow((math.Sin(a*2.0-t)+1.0)/2.0, 2.0)
+							s2 := math.Pow((math.Sin(a*2.0-t+math.Pi)+1.0)/2.0, 2.0)
+							r := clampByte(int(math.Round((float64(c1[0])*s1 + float64(c2[0])*s2) * float64(bright) / 100.0)))
+							g := clampByte(int(math.Round((float64(c1[1])*s1 + float64(c2[1])*s2) * float64(bright) / 100.0)))
+							b := clampByte(int(math.Round((float64(c1[2])*s1 + float64(c2[2])*s2) * float64(bright) / 100.0)))
+							fmt.Fprintf(&sb, "%02x%02x%02x", r, g, b)
+						}
+					case "waterfall":
+						p := phase * 12.0
+						for i := 0; i < 12; i++ {
+							d := float64(i)
+							if d > 6.0 {
+								d = 12.0 - d
+							}
+							w1 := math.Pow((math.Sin(d*1.1-p)+1.0)/2.0, 2.0)
+							w2 := math.Pow((math.Sin(d*2.1-p*1.5)+1.0)/2.0, 2.5)
+							lvl := 0.15 + 0.85*(w1*0.65+w2*0.35)
+							c := cols[i%len(cols)]
+							r := clampByte(int(math.Round((float64(c[0])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+							g := clampByte(int(math.Round((float64(c[1])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+							b := clampByte(int(math.Round((float64(c[2])*lvl + 80.0*w2) * float64(bright) / 100.0)))
+							fmt.Fprintf(&sb, "%02x%02x%02x", r, g, b)
+						}
+					case "prism":
+						t := phase * 2.0 * math.Pi
+						for i := 0; i < 12; i++ {
+							a := float64(i) * math.Pi / 6.0
+							r := math.Pow((math.Sin(a+t)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+							g := math.Pow((math.Sin(a+t*2.0+2.1)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+							b := math.Pow((math.Sin(a-t+4.2)+1.0)/2.0, 1.8) * 255.0 * float64(bright) / 100.0
+							fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(int(math.Round(r))), clampByte(int(math.Round(g))), clampByte(int(math.Round(b))))
 						}
 					case "kitt":
 						t := phase * 2.0
@@ -3751,6 +3884,10 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button data-mode="bouncing" onclick="setLed('bouncing')">Bouncing</button>
       <button data-mode="twinkle" onclick="setLed('twinkle')">Twinkle</button>
       <button data-mode="confetti" onclick="setLed('confetti')">Confetti</button>
+      <button data-mode="radar" onclick="setLed('radar')">Radar</button>
+      <button data-mode="dna" onclick="setLed('dna')">DNA Helix</button>
+      <button data-mode="waterfall" onclick="setLed('waterfall')">Waterfall</button>
+      <button data-mode="prism" onclick="setLed('prism')">Prism</button>
       <button data-mode="breathe" onclick="setLed('breathe')">Breathe</button>
       <button data-mode="rainbow" onclick="setLed('rainbow')">Rainbow</button>
       <button data-mode="off" onclick="setLed('off')">Off</button>
@@ -3800,6 +3937,10 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button class="sm pri" onclick="animPreset('bouncing',['#00e5ff','#ff00aa'],45)">Gravity Bounce</button>
       <button class="sm pri" onclick="animPreset('twinkle',['#fde68a','#a5f3fc','#f9a8d4'],30)">Starlight</button>
       <button class="sm pri" onclick="animPreset('confetti',['#ff0040','#ffff00','#00ff87','#00e5ff','#ff00ff'],50)">Party Confetti</button>
+      <button class="sm pri" onclick="animPreset('radar',['#00ff87','#00e5ff'],45)">Sonar Radar</button>
+      <button class="sm pri" onclick="animPreset('dna',['#00e5ff','#ff00aa'],45)">DNA Helix</button>
+      <button class="sm pri" onclick="animPreset('waterfall',['#00b4d8','#0077b6','#90e0ef'],45)">Waterfall</button>
+      <button class="sm pri" onclick="animPreset('prism',['#ff0080','#00ff87','#00e5ff'],40)">Prism</button>
     </div>
     <div class="sub" style="margin:8px 0 6px;display:flex;justify-content:space-between;align-items:center">
       <span>Saved Presets</span>
