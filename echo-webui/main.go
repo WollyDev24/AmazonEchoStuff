@@ -1387,6 +1387,90 @@ func generateLayer0Anim(mode string, cols [][3]int, bright, speed int) string {
 			}
 			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
 		}
+	case "lava":
+		for f := 0; f < 72; f++ {
+			t := 2.0 * math.Pi * float64(f) / 72.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				a := float64(i) * math.Pi / 6.0
+				blob1 := (math.Sin(a-t) + 1.0) / 2.0
+				blob2 := (math.Sin(2.0*a+t) + 1.0) / 2.0
+				lvl := 0.20 + 0.80*math.Pow(blob1*0.65+blob2*0.35, 1.8)
+				scaled := (blob1*0.5 + blob2*0.5) * float64(len(cols))
+				idx := int(scaled) % len(cols)
+				next := (idx + 1) % len(cols)
+				fr := scaled - math.Floor(scaled)
+				r := int(math.Round((float64(cols[idx][0])*(1-fr) + float64(cols[next][0])*fr) * lvl * float64(bright) / 100.0))
+				g := int(math.Round((float64(cols[idx][1])*(1-fr) + float64(cols[next][1])*fr) * lvl * float64(bright) / 100.0))
+				b := int(math.Round((float64(cols[idx][2])*(1-fr) + float64(cols[next][2])*fr) * lvl * float64(bright) / 100.0))
+				fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(r), clampByte(g), clampByte(b))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "bouncing":
+		for f := 0; f < 72; f++ {
+			u := float64(f) / 36.0
+			if u > 1.0 {
+				u = 2.0 - u
+			}
+			// Parabolic gravity bounce (fast at bottom LED 6, slow at top LED 0)
+			pos := 6.0 * (1.0 - (1.0-u)*(1.0-u))
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				d := float64(i)
+				if d > 6.0 {
+					d = 12.0 - d
+				}
+				dist := math.Abs(d - pos)
+				lvl := 0.0
+				if dist < 2.2 {
+					lvl = math.Pow(1.0-dist/2.2, 2.2)
+				}
+				c := cols[i%len(cols)]
+				fmt.Fprintf(&sb, "%02x%02x%02x",
+					clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "twinkle":
+		for f := 0; f < 72; f++ {
+			t := 2.0 * math.Pi * float64(f) / 72.0
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				ph := float64(i)*1.73 + t*float64(1+(i%2))
+				v := math.Pow((math.Sin(ph)+1.0)/2.0, 3.0)
+				lvl := 0.08 + 0.92*v
+				c := cols[i%len(cols)]
+				fmt.Fprintf(&sb, "%02x%02x%02x",
+					clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
+	case "confetti":
+		var lvl [12]float64
+		var cIdx [12]int
+		for f := 0; f < 72; f++ {
+			var sb strings.Builder
+			for i := 0; i < 12; i++ {
+				if rand.Float64() < 0.12 && lvl[i] < 0.25 {
+					lvl[i] = 1.0
+					cIdx[i] = rand.Intn(len(cols))
+				} else {
+					lvl[i] *= 0.88
+				}
+				v := math.Pow(lvl[i], 1.6)
+				c := cols[cIdx[i]%len(cols)]
+				fmt.Fprintf(&sb, "%02x%02x%02x",
+					clampByte(int(math.Round(float64(c[0])*v*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[1])*v*float64(bright)/100.0))),
+					clampByte(int(math.Round(float64(c[2])*v*float64(bright)/100.0))))
+			}
+			lines = append(lines, hex72ToAnimLine(dur, sb.String()))
+		}
 	}
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -1554,7 +1638,7 @@ func applyLEDLocked(req ledReq, persist bool) error {
 	}
 
 	switch req.Mode {
-	case "kitt", "plasma", "meteor", "ripple", "storm", "candle", "wipe", "mirror", "chase", "matrix":
+	case "kitt", "plasma", "meteor", "ripple", "storm", "candle", "wipe", "mirror", "chase", "matrix", "lava", "bouncing", "twinkle", "confetti":
 		cols, err := parseColors(req.Colors)
 		if err != nil {
 			return err
@@ -1575,6 +1659,8 @@ func applyLEDLocked(req ledReq, persist bool) error {
 			phase := 0.0
 			var flash [12]float64
 			var glow [12]float64
+			var confLvl [12]float64
+			var confIdx [12]int
 			for i := range glow {
 				glow[i] = 0.82
 			}
@@ -1687,6 +1773,71 @@ func applyLEDLocked(req ledReq, persist bool) error {
 							g := int(math.Round(255.0 * lvl * float64(bright) / 100.0))
 							b := int(math.Round(70.0 * math.Pow(lvl, 1.8) * float64(bright) / 100.0))
 							fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(r), clampByte(g), clampByte(b))
+						}
+					case "lava":
+						t := phase * 2.0 * math.Pi
+						for i := 0; i < 12; i++ {
+							a := float64(i) * math.Pi / 6.0
+							blob1 := (math.Sin(a-t) + 1.0) / 2.0
+							blob2 := (math.Sin(2.0*a+t) + 1.0) / 2.0
+							lvl := 0.20 + 0.80*math.Pow(blob1*0.65+blob2*0.35, 1.8)
+							scaled := (blob1*0.5 + blob2*0.5) * float64(len(cols))
+							idx := int(scaled) % len(cols)
+							next := (idx + 1) % len(cols)
+							fr := scaled - math.Floor(scaled)
+							r := int(math.Round((float64(cols[idx][0])*(1-fr) + float64(cols[next][0])*fr) * lvl * float64(bright) / 100.0))
+							g := int(math.Round((float64(cols[idx][1])*(1-fr) + float64(cols[next][1])*fr) * lvl * float64(bright) / 100.0))
+							b := int(math.Round((float64(cols[idx][2])*(1-fr) + float64(cols[next][2])*fr) * lvl * float64(bright) / 100.0))
+							fmt.Fprintf(&sb, "%02x%02x%02x", clampByte(r), clampByte(g), clampByte(b))
+						}
+					case "bouncing":
+						u := phase * 2.0
+						if u > 1.0 {
+							u = 2.0 - u
+						}
+						pos := 6.0 * (1.0 - (1.0-u)*(1.0-u))
+						for i := 0; i < 12; i++ {
+							d := float64(i)
+							if d > 6.0 {
+								d = 12.0 - d
+							}
+							dist := math.Abs(d - pos)
+							lvl := 0.0
+							if dist < 2.2 {
+								lvl = math.Pow(1.0-dist/2.2, 2.2)
+							}
+							c := cols[i%len(cols)]
+							fmt.Fprintf(&sb, "%02x%02x%02x",
+								clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+						}
+					case "twinkle":
+						t := phase * 2.0 * math.Pi
+						for i := 0; i < 12; i++ {
+							ph := float64(i)*1.73 + t*float64(1+(i%2))
+							v := math.Pow((math.Sin(ph)+1.0)/2.0, 3.0)
+							lvl := 0.08 + 0.92*v
+							c := cols[i%len(cols)]
+							fmt.Fprintf(&sb, "%02x%02x%02x",
+								clampByte(int(math.Round(float64(c[0])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[1])*lvl*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[2])*lvl*float64(bright)/100.0))))
+						}
+					case "confetti":
+						for i := 0; i < 12; i++ {
+							if rand.Float64() < 0.12 && confLvl[i] < 0.25 {
+								confLvl[i] = 1.0
+								confIdx[i] = rand.Intn(len(cols))
+							} else {
+								confLvl[i] *= 0.88
+							}
+							v := math.Pow(confLvl[i], 1.6)
+							c := cols[confIdx[i]%len(cols)]
+							fmt.Fprintf(&sb, "%02x%02x%02x",
+								clampByte(int(math.Round(float64(c[0])*v*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[1])*v*float64(bright)/100.0))),
+								clampByte(int(math.Round(float64(c[2])*v*float64(bright)/100.0))))
 						}
 					case "kitt":
 						t := phase * 2.0
@@ -3596,6 +3747,10 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button data-mode="mirror" onclick="setLed('mirror')">Mirror</button>
       <button data-mode="chase" onclick="setLed('chase')">Chase</button>
       <button data-mode="matrix" onclick="setLed('matrix')">Matrix</button>
+      <button data-mode="lava" onclick="setLed('lava')">Lava</button>
+      <button data-mode="bouncing" onclick="setLed('bouncing')">Bouncing</button>
+      <button data-mode="twinkle" onclick="setLed('twinkle')">Twinkle</button>
+      <button data-mode="confetti" onclick="setLed('confetti')">Confetti</button>
       <button data-mode="breathe" onclick="setLed('breathe')">Breathe</button>
       <button data-mode="rainbow" onclick="setLed('rainbow')">Rainbow</button>
       <button data-mode="off" onclick="setLed('off')">Off</button>
@@ -3641,6 +3796,10 @@ details summary{cursor:pointer;font-size:.83rem;opacity:.85;margin:6px 0}
       <button class="sm pri" onclick="animPreset('mirror',['#ff00aa','#00e5ff','#00ff87'],45)">Kaleidoscope</button>
       <button class="sm pri" onclick="animPreset('chase',['#ffd166','#ef476f','#06d6a0'],45)">Marquee</button>
       <button class="sm pri" onclick="animPreset('matrix',['#00ff66','#003311'],50)">Matrix Rain</button>
+      <button class="sm pri" onclick="animPreset('lava',['#ff4500','#ff0066','#7b2cbf'],30)">Lava Lamp</button>
+      <button class="sm pri" onclick="animPreset('bouncing',['#00e5ff','#ff00aa'],45)">Gravity Bounce</button>
+      <button class="sm pri" onclick="animPreset('twinkle',['#fde68a','#a5f3fc','#f9a8d4'],30)">Starlight</button>
+      <button class="sm pri" onclick="animPreset('confetti',['#ff0040','#ffff00','#00ff87','#00e5ff','#ff00ff'],50)">Party Confetti</button>
     </div>
     <div class="sub" style="margin:8px 0 6px;display:flex;justify-content:space-between;align-items:center">
       <span>Saved Presets</span>

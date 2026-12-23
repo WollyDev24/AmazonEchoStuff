@@ -480,18 +480,18 @@ class EchoControlWindow(QMainWindow):
         m_grid = QGridLayout()
         m_grid.setSpacing(4)
         modes = [
-            ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"), ("Breathe", "breathe"),
-            ("Comet", "comet"), ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"),
-            ("Pulse", "pulse"), ("Police", "police"), ("K.I.T.T.", "kitt"), ("Plasma", "plasma"), ("Orbit", "meteor"),
-            ("Ripple", "ripple"), ("Storm", "storm"), ("Wipe", "wipe"), ("Mirror", "mirror"), ("Chase", "chase"),
-            ("Matrix", "matrix"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Visualizer", "visualizer"),
-            ("Off", "off"), ("Alexa", "restore"),
+            ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"), ("Breathe", "breathe"), ("Comet", "comet"),
+            ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"), ("Pulse", "pulse"), ("Police", "police"),
+            ("K.I.T.T.", "kitt"), ("Plasma", "plasma"), ("Orbit", "meteor"), ("Ripple", "ripple"), ("Storm", "storm"), ("Wipe", "wipe"),
+            ("Mirror", "mirror"), ("Chase", "chase"), ("Matrix", "matrix"), ("Lava", "lava"), ("Bounce", "bouncing"), ("Twinkle", "twinkle"),
+            ("Confetti", "confetti"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Visualizer", "visualizer"), ("Off", "off"),
+            ("Alexa", "restore"),
         ]
         for idx, (lbl, mode) in enumerate(modes):
             b = QPushButton(lbl)
-            b.setStyleSheet("padding:5px 4px;font-size:11px;")
+            b.setStyleSheet("padding:4px 3px;font-size:10px;")
             b.clicked.connect(lambda _=False, m=mode: self.set_led_mode(m))
-            m_grid.addWidget(b, idx // 5, idx % 5)
+            m_grid.addWidget(b, idx // 6, idx % 6)
         lay.addLayout(m_grid)
 
         lay.addWidget(QLabel("<b>Animated Presets</b>"))
@@ -514,11 +514,15 @@ class EchoControlWindow(QMainWindow):
             ("Plasma", "plasma", ["#ff00aa", "#7b2cbf", "#00e5ff"], 45),
             ("Twin Orbit", "meteor", ["#00e5ff", "#ff00aa"], 50),
             ("Ripple", "ripple", ["#00b4d8", "#90e0ef", "#0077b6"], 45),
+            ("Lava Lamp", "lava", ["#ff4500", "#ff0066", "#7b2cbf"], 30),
+            ("Bounce", "bouncing", ["#00e5ff", "#ff00aa"], 45),
+            ("Starlight", "twinkle", ["#fde68a", "#a5f3fc", "#f9a8d4"], 30),
+            ("Confetti", "confetti", ["#ff0040", "#ffff00", "#00ff87", "#00e5ff", "#ff00ff"], 50),
         ]
         for idx, (lbl, mode, cols, spd) in enumerate(presets):
             b = QPushButton(lbl)
             b.setObjectName("Primary")
-            b.setStyleSheet("padding:5px 4px;font-size:11px;")
+            b.setStyleSheet("padding:4px 3px;font-size:10px;")
             b.clicked.connect(lambda _=False, m=mode, c=cols, s=spd: self._apply_anim_preset(m, c, s))
             pr_grid.addWidget(b, idx // 4, idx % 4)
         lay.addLayout(pr_grid)
