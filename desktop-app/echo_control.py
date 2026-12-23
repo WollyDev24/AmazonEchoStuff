@@ -256,6 +256,145 @@ class EchoStageWidget(QWidget):
             )
 
 
+class MiniRingWidget(QWidget):
+    """44x44 live animated 12-LED preview ring for each effect card."""
+
+    def __init__(self, mode: str, colors: list[str], parent=None):
+        super().__init__(parent)
+        self.mode = mode
+        self.rgb = [self._hex_to_rgb(c) for c in (colors or ["#00e5ff", "#ff00aa"])]
+        self.phase = 0.0
+        self.setFixedSize(46, 46)
+
+    @staticmethod
+    def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+        h = h.lstrip("#")
+        if len(h) != 6:
+            return (0, 229, 255)
+        return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+    def step(self, dt: float = 0.028):
+        self.phase = (self.phase + dt) % 1.0
+        self.update()
+
+    def _led_color(self, i: int) -> QColor:
+        c = self.rgb
+        n = len(c)
+        p = self.phase
+        m = self.mode
+
+        def mix(c1, c2, t):
+            return (
+                int(c1[0] * (1 - t) + c2[0] * t),
+                int(c1[1] * (1 - t) + c2[1] * t),
+                int(c1[2] * (1 - t) + c2[2] * t),
+            )
+
+        def grad_at(pos):
+            sc = (pos % 1.0) * n
+            idx = int(sc) % n
+            return mix(c[idx], c[(idx + 1) % n], sc - math.floor(sc))
+
+        if m in ("spin", "rainbow"):
+            rc = [(255,0,0),(255,255,0),(0,255,0),(0,255,255),(0,0,255),(255,0,255)] if m == "rainbow" else c
+            sc = ((i / 12.0 - p) % 1.0) * len(rc)
+            idx = int(sc) % len(rc)
+            r, g, b = mix(rc[idx], rc[(idx + 1) % len(rc)], sc - math.floor(sc))
+            return QColor(r, g, b)
+        if m == "comet":
+            head = p * 12.0
+            ahead = (i - head) % 12.0
+            lvl = (1 - ahead) ** 1.5 if ahead < 1.0 else ((1 - (12.0 - ahead) / 5.5) ** 2.5 if 12.0 - ahead < 5.5 else 0.05)
+            col = c[i % n]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m == "meteor":
+            h1 = p * 12.0
+            h2 = (12.0 - h1 + 6.0) % 12.0
+            a1, a2 = (i - h1) % 12.0, (h2 - i) % 12.0
+            l1 = (1 - a1) ** 1.5 if a1 < 1.0 else ((1 - (12.0 - a1) / 4.5) ** 2.5 if 12.0 - a1 < 4.5 else 0.0)
+            l2 = (1 - a2) ** 1.5 if a2 < 1.0 else ((1 - (12.0 - a2) / 4.5) ** 2.5 if 12.0 - a2 < 4.5 else 0.0)
+            c1, c2 = c[0], c[-1]
+            return QColor(min(255, int(c1[0]*l1+c2[0]*l2)), min(255, int(c1[1]*l1+c2[1]*l2)), min(255, int(c1[2]*l1+c2[2]*l2)))
+        if m == "ripple":
+            rad = p * 11.0 - 2.0
+            d = float(i if i <= 6 else 12 - i)
+            diff = abs(d - rad)
+            lvl = (math.cos(diff / 3.0 * math.pi / 2.0) ** 2) if diff < 3.0 else 0.05
+            col = c[i % n]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m == "kitt":
+            t = p * 2.0
+            if t > 1.0: t = 2.0 - t
+            dist = abs(t * 11.0 - i)
+            lvl = (1.0 - dist / 3.2) ** 2.4 if dist < 3.2 else 0.05
+            col = c[0]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m in ("aurora", "plasma", "lava", "mirror"):
+            t = p * 2.0 * math.pi
+            a = (i if m != "mirror" else (i if i <= 6 else 12 - i)) * math.pi / 6.0
+            v = (math.sin(a - t) + math.cos(2 * a + t) + 2.0) / 4.0
+            r, g, b = grad_at(v)
+            return QColor(r, g, b)
+        if m in ("breathe", "pulse", "twinkle"):
+            ph = p * 2.0 * math.pi + (i * 1.7 if m == "twinkle" else 0.0)
+            lvl = 0.12 + 0.88 * ((math.sin(ph) + 1.0) / 2.0) ** 2.0
+            col = c[i % n]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        if m in ("fire", "candle"):
+            v = 0.45 + 0.55 * ((math.sin(p * 6 * math.pi + i * 2.1) + 1.0) / 2.0)
+            return QColor(int(255 * v), int(105 * v * v), int(15 * v * v))
+        if m == "police":
+            half = int(p * 4) % 2
+            if (half == 0 and i < 6) or (half == 1 and i >= 6):
+                return QColor(255, 20, 20) if half == 0 else QColor(20, 90, 255)
+            return QColor(20, 25, 40)
+        if m == "storm":
+            fl = ((math.sin(p * 8 * math.pi + i * 0.9) + 1.0) / 2.0) ** 6.0
+            return QColor(int(18 + 230 * fl), int(24 + 225 * fl), int(70 + 185 * fl))
+        if m == "matrix":
+            lvl = 0.08
+            for k in range(3):
+                h = (p * 12.0 + k * 4.0) % 12.0
+                ah = (i - h) % 12.0
+                v = (1 - ah / 0.9) ** 1.5 if ah < 0.9 else ((1 - (12 - ah) / 3.5) ** 2.4 if 12 - ah < 3.5 else 0.0)
+                lvl = max(lvl, v)
+            return QColor(int(20 * lvl * lvl), int(255 * lvl), int(70 * lvl))
+        if m == "chase":
+            v = ((1.0 + math.cos((i - p * 12.0) * 2.0 * math.pi / 4.0)) / 2.0) ** 2
+            col = c[i % n]
+            return QColor(int(col[0] * v), int(col[1] * v), int(col[2] * v))
+        if m == "wipe":
+            t = max(0.0, min(1.0, p * 12.0 - i))
+            r, g, b = mix(c[0], c[-1], t)
+            return QColor(r, g, b)
+        if m == "bouncing":
+            u = p * 2.0
+            if u > 1.0: u = 2.0 - u
+            pos = 6.0 * (1.0 - (1.0 - u) ** 2)
+            d = float(i if i <= 6 else 12 - i)
+            dist = abs(d - pos)
+            lvl = (1.0 - dist / 2.2) ** 2.2 if dist < 2.2 else 0.05
+            col = c[i % n]
+            return QColor(int(col[0] * lvl), int(col[1] * lvl), int(col[2] * lvl))
+        # sparkle / confetti
+        v = ((math.sin(p * 4 * math.pi + i * 2.7) + 1.0) / 2.0) ** 3.0
+        col = c[i % n]
+        return QColor(int(col[0] * max(0.1, v)), int(col[1] * max(0.1, v)), int(col[2] * max(0.1, v)))
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#0F172A"))
+        p.drawEllipse(QRectF(2, 2, self.width() - 4, self.height() - 4))
+        rect = QRectF(7, 7, self.width() - 14, self.height() - 14)
+        for i in range(12):
+            col = self._led_color(i)
+            p.setPen(QPen(col, 3.2, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(rect, int((90.0 - i * 30.0 - 9.0) * 16), int(18.0 * 16))
+
+
 class GradientBar(QWidget):
     def __init__(self):
         super().__init__()
@@ -367,7 +506,7 @@ class EchoControlWindow(QMainWindow):
         nav_lay.setSpacing(6)
 
         self.nav_btns: list[QPushButton] = []
-        for idx, label in enumerate(["LED Ring", "Buttons", "System Colors", "Animations", "Wi-Fi", "Device"]):
+        for idx, label in enumerate(["LED Ring", "Effects", "Buttons", "System Colors", "Animations", "Wi-Fi", "Device"]):
             b = QPushButton(label)
             b.setObjectName("NavBtn")
             b.setCheckable(True)
@@ -399,11 +538,15 @@ class EchoControlWindow(QMainWindow):
         body.addWidget(insp)
 
         self._build_led_page()
+        self._build_effects_page()
         self._build_buttons_page()
         self._build_syscolors_page()
         self._build_anims_page()
         self._build_wifi_page()
         self._build_device_page()
+
+        self._effects_timer = QTimer(self)
+        self._effects_timer.timeout.connect(self._tick_mini_rings)
 
         self._switch_page(0)
         self.load_device_info()
@@ -412,6 +555,15 @@ class EchoControlWindow(QMainWindow):
         self.stack.setCurrentIndex(idx)
         for i, b in enumerate(self.nav_btns):
             b.setChecked(i == idx)
+        if hasattr(self, "_effects_timer"):
+            if idx == 1:
+                self._effects_timer.start(50)
+            else:
+                self._effects_timer.stop()
+
+    def _tick_mini_rings(self):
+        for mr in getattr(self, "mini_rings", []):
+            mr.step()
 
     def _wrap_scroll(self, widget: QWidget) -> QScrollArea:
         sa = QScrollArea()
@@ -476,56 +628,25 @@ class EchoControlWindow(QMainWindow):
         self.coexist_chk.toggled.connect(self._on_coexist_toggled)
         lay.addWidget(self.coexist_chk)
 
-        lay.addWidget(QLabel("<b>Modes</b>"))
+        lay.addWidget(QLabel("<b>Quick Modes</b>"))
         m_grid = QGridLayout()
-        m_grid.setSpacing(4)
+        m_grid.setSpacing(6)
         modes = [
-            ("Solid", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Spin", "spin"), ("Breathe", "breathe"), ("Comet", "comet"),
-            ("Sparkle", "sparkle"), ("Aurora", "aurora"), ("Fire", "fire"), ("Candle", "candle"), ("Pulse", "pulse"), ("Police", "police"),
-            ("K.I.T.T.", "kitt"), ("Plasma", "plasma"), ("Orbit", "meteor"), ("Ripple", "ripple"), ("Storm", "storm"), ("Wipe", "wipe"),
-            ("Mirror", "mirror"), ("Chase", "chase"), ("Matrix", "matrix"), ("Lava", "lava"), ("Bounce", "bouncing"), ("Twinkle", "twinkle"),
-            ("Confetti", "confetti"), ("Rainbow", "rainbow"), ("Monitor", "monitor"), ("Music", "music"), ("Visualizer", "visualizer"), ("Off", "off"),
-            ("Alexa", "restore"),
+            ("Solid (#1)", "solid"), ("Per-LED", "exact"), ("Gradient", "gradient"), ("Rainbow", "rainbow"),
+            ("Monitor", "monitor"), ("Music", "music"), ("Visualizer", "visualizer"), ("Off", "off"),
+            ("Alexa LEDs", "restore"),
         ]
         for idx, (lbl, mode) in enumerate(modes):
             b = QPushButton(lbl)
-            b.setStyleSheet("padding:4px 3px;font-size:10px;")
             b.clicked.connect(lambda _=False, m=mode: self.set_led_mode(m))
-            m_grid.addWidget(b, idx // 6, idx % 6)
+            m_grid.addWidget(b, idx // 3, idx % 3)
         lay.addLayout(m_grid)
 
-        lay.addWidget(QLabel("<b>Animated Presets</b>"))
-        pr_grid = QGridLayout()
-        pr_grid.setSpacing(4)
-        presets = [
-            ("Comet", "comet", ["#00e5ff", "#ff00aa"], 50),
-            ("Aurora", "aurora", ["#00ff87", "#00e5ff", "#7b2cbf", "#00b4d8"], 35),
-            ("Fireflies", "sparkle", ["#ffd166", "#06d6a0", "#118ab2"], 45),
-            ("Campfire", "fire", ["#ff4500", "#ff8c00", "#ffd000"], 40),
-            ("Candle", "candle", ["#ff9e22", "#ff6b00"], 30),
-            ("Storm", "storm", ["#0a0f2e", "#e0e7ff"], 55),
-            ("Color Wipe", "wipe", ["#ff0080", "#00e5ff", "#7b2cbf"], 45),
-            ("Mirror", "mirror", ["#ff00aa", "#00e5ff", "#00ff87"], 45),
-            ("Chase", "chase", ["#ffd166", "#ef476f", "#06d6a0"], 45),
-            ("Matrix", "matrix", ["#00ff66", "#003311"], 50),
-            ("Heartbeat", "pulse", ["#ff0044", "#ff6699"], 35),
-            ("Synthwave", "spin", ["#ff0080", "#7928ca", "#00e5ff"], 55),
-            ("K.I.T.T.", "kitt", ["#ff0022", "#ff4400"], 55),
-            ("Plasma", "plasma", ["#ff00aa", "#7b2cbf", "#00e5ff"], 45),
-            ("Twin Orbit", "meteor", ["#00e5ff", "#ff00aa"], 50),
-            ("Ripple", "ripple", ["#00b4d8", "#90e0ef", "#0077b6"], 45),
-            ("Lava Lamp", "lava", ["#ff4500", "#ff0066", "#7b2cbf"], 30),
-            ("Bounce", "bouncing", ["#00e5ff", "#ff00aa"], 45),
-            ("Starlight", "twinkle", ["#fde68a", "#a5f3fc", "#f9a8d4"], 30),
-            ("Confetti", "confetti", ["#ff0040", "#ffff00", "#00ff87", "#00e5ff", "#ff00ff"], 50),
-        ]
-        for idx, (lbl, mode, cols, spd) in enumerate(presets):
-            b = QPushButton(lbl)
-            b.setObjectName("Primary")
-            b.setStyleSheet("padding:4px 3px;font-size:10px;")
-            b.clicked.connect(lambda _=False, m=mode, c=cols, s=spd: self._apply_anim_preset(m, c, s))
-            pr_grid.addWidget(b, idx // 4, idx % 4)
-        lay.addLayout(pr_grid)
+        more_eff = QPushButton("Browse All 22 Animated Effects →")
+        more_eff.setObjectName("Primary")
+        more_eff.clicked.connect(lambda: self._switch_page(1))
+        lay.addWidget(more_eff)
+
         sav_hdr = QHBoxLayout()
         sav_hdr.addWidget(QLabel("<b>Saved Presets</b>"))
         sav_hdr.addStretch()
@@ -542,6 +663,80 @@ class EchoControlWindow(QMainWindow):
 
         self._render_swatches()
         self.stack.addWidget(page)
+
+    def _build_effects_page(self):
+        outer = QWidget()
+        o_lay = QVBoxLayout(outer)
+        o_lay.setContentsMargins(18, 14, 18, 14)
+        o_lay.setSpacing(8)
+
+        hdr_row = QHBoxLayout()
+        hdr = QLabel("Effects Gallery")
+        hdr.setFont(QFont("sans-serif", 12, QFont.Bold))
+        hdr_row.addWidget(hdr)
+        hdr_row.addStretch()
+        self.use_cur_pal_chk = QCheckBox("Use my palette")
+        hdr_row.addWidget(self.use_cur_pal_chk)
+        o_lay.addLayout(hdr_row)
+
+        container = QWidget()
+        grid = QGridLayout(container)
+        grid.setContentsMargins(0, 0, 4, 0)
+        grid.setSpacing(8)
+
+        effects = [
+            ("Comet", "comet", ["#00e5ff", "#ff00aa"], 50, "Spinning head & trail"),
+            ("Aurora", "aurora", ["#00ff87", "#00e5ff", "#7b2cbf", "#00b4d8"], 35, "Northern lights wave"),
+            ("Twin Orbit", "meteor", ["#00e5ff", "#ff00aa"], 50, "Dual counter-orbit"),
+            ("Ripple", "ripple", ["#00b4d8", "#90e0ef", "#0077b6"], 45, "Concentric ring wave"),
+            ("Lava Lamp", "lava", ["#ff4500", "#ff0066", "#7b2cbf"], 30, "Slow glowing blobs"),
+            ("Bounce", "bouncing", ["#00e5ff", "#ff00aa"], 45, "Gravity pendulum"),
+            ("Starlight", "twinkle", ["#fde68a", "#a5f3fc", "#f9a8d4"], 30, "Soft star twinkles"),
+            ("Confetti", "confetti", ["#ff0040", "#ffff00", "#00ff87", "#00e5ff"], 50, "Playful color pops"),
+            ("K.I.T.T.", "kitt", ["#ff0022", "#ff4400"], 55, "Knight Rider scanner"),
+            ("Plasma", "plasma", ["#ff00aa", "#7b2cbf", "#00e5ff"], 45, "Interference wave"),
+            ("Matrix Rain", "matrix", ["#00ff66", "#003311"], 50, "Cascading green drops"),
+            ("Thunderstorm", "storm", ["#0a0f2e", "#e0e7ff"], 55, "Electric flashes"),
+            ("Campfire", "fire", ["#ff4500", "#ff8c00", "#ffd000"], 40, "Warm ember flicker"),
+            ("Candlelight", "candle", ["#ff9e22", "#ff6b00"], 30, "Gentle cozy glow"),
+            ("Color Wipe", "wipe", ["#ff0080", "#00e5ff", "#7b2cbf"], 45, "Sequential ring fill"),
+            ("Kaleidoscope", "mirror", ["#ff00aa", "#00e5ff", "#00ff87"], 45, "Symmetrical mirror"),
+            ("Marquee", "chase", ["#ffd166", "#ef476f", "#06d6a0"], 45, "Chasing 3-LED pulse"),
+            ("Fireflies", "sparkle", ["#ffd166", "#06d6a0", "#118ab2"], 45, "Sparkling dots"),
+            ("Heartbeat", "pulse", ["#ff0044", "#ff6699"], 35, "Double-beat pulse"),
+            ("Synthwave", "spin", ["#ff0080", "#7928ca", "#00e5ff"], 55, "Smooth ring spin"),
+            ("Ocean", "breathe", ["#0077b6", "#00b4d8", "#90e0ef"], 25, "Smooth breathing"),
+            ("Police", "police", ["#ff0000", "#0044ff"], 50, "Red/blue strobe"),
+        ]
+
+        self.mini_rings: list[MiniRingWidget] = []
+        for idx, (title, mode, cols, spd, desc) in enumerate(effects):
+            card = QFrame()
+            card.setObjectName("SubCard")
+            card.setCursor(Qt.PointingHandCursor)
+            cl = QHBoxLayout(card)
+            cl.setContentsMargins(8, 6, 8, 6)
+            cl.setSpacing(8)
+            mr = MiniRingWidget(mode, cols)
+            self.mini_rings.append(mr)
+            cl.addWidget(mr)
+
+            info = QVBoxLayout()
+            info.setSpacing(1)
+            tl = QLabel(f"<b>{title}</b>")
+            tl.setStyleSheet("font-size:12px;")
+            dl = QLabel(desc)
+            dl.setStyleSheet("font-size:10px;color:#64748B;")
+            info.addWidget(tl)
+            info.addWidget(dl)
+            cl.addLayout(info, 1)
+
+            card.mousePressEvent = lambda _ev, m=mode, c=cols, s=spd: self._on_effect_card_clicked(m, c, s)
+            grid.addWidget(card, idx // 2, idx % 2)
+
+        sa = self._wrap_scroll(container)
+        o_lay.addWidget(sa, 1)
+        self.stack.addWidget(outer)
 
     def _build_buttons_page(self):
         page = QWidget()
@@ -1073,6 +1268,12 @@ class EchoControlWindow(QMainWindow):
             "speed": self.speed_sl.value(),
             "coexist": self.coexist_chk.isChecked(),
         })
+
+    def _on_effect_card_clicked(self, mode: str, cols: list[str], spd: int):
+        if self.use_cur_pal_chk.isChecked():
+            self.set_led_mode(mode)
+        else:
+            self._apply_anim_preset(mode, cols, spd)
 
     def _apply_anim_preset(self, mode: str, cols: list[str], spd: int):
         self.palette = list(cols)
